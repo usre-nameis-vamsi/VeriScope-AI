@@ -1,0 +1,177 @@
+{
+  "dataset": "LIAR (ACL 2017, William Yang Wang)",
+  "parsing_strategy": {
+    "delimiter": "tab",
+    "quoting": "csv.QUOTE_NONE",
+    "encoding": "utf-8",
+    "rationale": "Raw TSV statements contain unescaped double quotes that cause default CSV quoting to merge consecutive rows and corrupt columns."
+  },
+  "binary_mapping": {
+    "true": "TRUE",
+    "mostly-true": "TRUE",
+    "half-true": "TRUE",
+    "barely-true": "FALSE",
+    "false": "FALSE",
+    "pants-fire": "FALSE"
+  },
+  "source_splits": {
+    "train": {
+      "record_count": 10269,
+      "unique_ids": 10269,
+      "exact_full_record_duplicates": 0,
+      "exact_statement_duplicates": 17,
+      "normalized_statement_duplicates": 21,
+      "six_class_distribution": {
+        "true": 1683,
+        "mostly-true": 1966,
+        "half-true": 2123,
+        "barely-true": 1657,
+        "false": 1998,
+        "pants-fire": 842
+      },
+      "binary_distribution": {
+        "TRUE": 5772,
+        "FALSE": 4497
+      },
+      "empty_field_counts": {
+        "speaker_job_title": 2901,
+        "state_info": 2208,
+        "context": 100
+      }
+    },
+    "valid": {
+      "record_count": 1284,
+      "unique_ids": 1284,
+      "exact_full_record_duplicates": 0,
+      "exact_statement_duplicates": 0,
+      "normalized_statement_duplicates": 1,
+      "six_class_distribution": {
+        "true": 169,
+        "mostly-true": 251,
+        "half-true": 248,
+        "barely-true": 237,
+        "false": 263,
+        "pants-fire": 116
+      },
+      "binary_distribution": {
+        "TRUE": 668,
+        "FALSE": 616
+      },
+      "empty_field_counts": {
+        "speaker_job_title": 345,
+        "state_info": 279,
+        "context": 12
+      }
+    },
+    "test": {
+      "record_count": 1283,
+      "unique_ids": 1283,
+      "exact_full_record_duplicates": 0,
+      "exact_statement_duplicates": 0,
+      "normalized_statement_duplicates": 0,
+      "six_class_distribution": {
+        "true": 211,
+        "mostly-true": 249,
+        "half-true": 267,
+        "barely-true": 214,
+        "false": 250,
+        "pants-fire": 92
+      },
+      "binary_distribution": {
+        "TRUE": 727,
+        "FALSE": 556
+      },
+      "empty_field_counts": {
+        "speaker_job_title": 328,
+        "state_info": 264,
+        "context": 17
+      }
+    }
+  },
+  "processed_splits": {
+    "train_clean": {
+      "record_count": 10231,
+      "unique_ids": 10231,
+      "exact_full_record_duplicates": 0,
+      "exact_statement_duplicates": 0,
+      "normalized_statement_duplicates": 0,
+      "six_class_distribution": {
+        "true": 1678,
+        "mostly-true": 1964,
+        "half-true": 2114,
+        "barely-true": 1656,
+        "false": 1977,
+        "pants-fire": 842
+      },
+      "binary_distribution": {
+        "TRUE": 5756,
+        "FALSE": 4475
+      },
+      "empty_field_counts": {
+        "speaker_job_title": 2896,
+        "state_info": 2206,
+        "context": 97
+      }
+    },
+    "validation_clean": {
+      "record_count": 1284,
+      "unique_ids": 1284,
+      "exact_full_record_duplicates": 0,
+      "exact_statement_duplicates": 0,
+      "normalized_statement_duplicates": 1,
+      "six_class_distribution": {
+        "true": 169,
+        "mostly-true": 251,
+        "half-true": 248,
+        "barely-true": 237,
+        "false": 263,
+        "pants-fire": 116
+      },
+      "binary_distribution": {
+        "TRUE": 668,
+        "FALSE": 616
+      },
+      "empty_field_counts": {
+        "speaker_job_title": 345,
+        "state_info": 279,
+        "context": 12
+      }
+    },
+    "test_clean": {
+      "record_count": 1283,
+      "unique_ids": 1283,
+      "exact_full_record_duplicates": 0,
+      "exact_statement_duplicates": 0,
+      "normalized_statement_duplicates": 0,
+      "six_class_distribution": {
+        "true": 211,
+        "mostly-true": 249,
+        "half-true": 267,
+        "barely-true": 214,
+        "false": 250,
+        "pants-fire": 92
+      },
+      "binary_distribution": {
+        "TRUE": 727,
+        "FALSE": 556
+      },
+      "empty_field_counts": {
+        "speaker_job_title": 328,
+        "state_info": 264,
+        "context": 17
+      }
+    }
+  },
+  "cross_split_overlap_normalized_keys": {
+    "before_cleaning": {
+      "train_valid": 6,
+      "train_test": 5,
+      "valid_test": 0
+    },
+    "after_cleaning": {
+      "train_valid": 0,
+      "train_test": 0,
+      "valid_test": 0
+    }
+  }
+}

@@ -1,0 +1,375 @@
+{
+  "source_sha256": {
+    "liar_dataset/train.tsv": "23EF8CB7FF57B25C941100D0744039CEBC595D65A67EA190F72B330A658D8C36",
+    "liar_dataset/valid.tsv": "8DD3D7ED1A11E78ED7DF090C9EDDB0F91147F895850C78D49DD7B4E88FD09A16",
+    "liar_dataset/test.tsv": "EE41E2C741E0019216952625145AF8C4AA8C8D3057EC68284B134267BB845E6F",
+    "train.csv": "9EA03FA756152F2309F6364A38B1D7EDF5EBA63349AAD6A5E95E9799359F7F2E",
+    "valid.csv": "DDC65A55B5073C84126F449C2D35F1D6476F1A5964A22CFADE7BB92210EDE940",
+    "test.csv": "0A441044C712524A7F316BCDB3D412B3EA5734C41B6AC7133F0ABDC04E94759A"
+  },
+  "processing_rules": [
+    "Parse liar_dataset/{train,valid,test}.tsv using csv.QUOTE_NONE and UTF-8.",
+    "Validate exact 14-column LIAR schema, permitted 6-class labels, and integer credit counts.",
+    "Preserve all 14 original columns plus source_row_number and binary_label.",
+    "Preserve validation (1,284) and test (1,283) splits completely intact.",
+    "Remove any training record whose normalized statement appears in validation or test.",
+    "Remove all training records for any normalized statement with conflicting 6-class labels.",
+    "For consistent duplicate statements in train, retain only the first occurrence by source_row_number."
+  ],
+  "duplicate_and_conflict_summary": {
+    "duplicate_or_overlap_groups_total": 28,
+    "train_removed_total": 38,
+    "train_removed_by_reason": {
+      "conflicting_labels_within_train": 14,
+      "consistent_duplicate_in_train_drop_non_first": 12,
+      "cross_split_overlap_test": 6,
+      "cross_split_overlap_valid": 6
+    },
+    "valid_internal_duplicate_groups": 1,
+    "valid_internal_duplicate_note": "Validation contains one consistent duplicate pair ('Martin Luther King Jr. was a Republican.' / '!') retained to preserve the official validation split intact."
+  },
+  "removed_training_records": [
+    {
+      "source_row_number": 710,
+      "id": "5919.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On abortion",
+      "normalized_statement": "on abortion",
+      "reason": "conflicting_labels_within_train"
+    },
+    {
+      "source_row_number": 932,
+      "id": "5914.json",
+      "label": "true",
+      "binary_label": "TRUE",
+      "statement": "On support for gay marriage.",
+      "normalized_statement": "on support for gay marriage",
+      "reason": "conflicting_labels_within_train"
+    },
+    {
+      "source_row_number": 1015,
+      "id": "8882.json",
+      "label": "half-true",
+      "binary_label": "TRUE",
+      "statement": "On abortion",
+      "normalized_statement": "on abortion",
+      "reason": "conflicting_labels_within_train"
+    },
+    {
+      "source_row_number": 1072,
+      "id": "630.json",
+      "label": "true",
+      "binary_label": "TRUE",
+      "statement": "On torture.",
+      "normalized_statement": "on torture",
+      "reason": "conflicting_labels_within_train"
+    },
+    {
+      "source_row_number": 1539,
+      "id": "7763.json",
+      "label": "half-true",
+      "binary_label": "TRUE",
+      "statement": "Four balanced budgets in a row, with no new taxes for anyone. The best job growth in 12 years. Nearly 130,000 new private-sector jobs. Merit pay to reward New Jerseys best teachers, and the most education funding ever.",
+      "normalized_statement": "four balanced budgets in a row with no new taxes for anyone the best job growth in 12 years nearly 130 000 new private sector jobs merit pay to reward new jerseys best teachers and the most education funding ever",
+      "reason": "conflicting_labels_within_train"
+    },
+    {
+      "source_row_number": 1740,
+      "id": "2465.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On running a civil and polite campaign",
+      "normalized_statement": "on running a civil and polite campaign",
+      "reason": "cross_split_overlap_test"
+    },
+    {
+      "source_row_number": 1827,
+      "id": "5894.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On support for gay marriage.",
+      "normalized_statement": "on support for gay marriage",
+      "reason": "conflicting_labels_within_train"
+    },
+    {
+      "source_row_number": 1859,
+      "id": "662.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "\"Obama says Iran is a 'tiny' country, 'doesn't pose a serious threat.'\"",
+      "normalized_statement": "obama says iran is a tiny country doesn t pose a serious threat",
+      "reason": "consistent_duplicate_in_train_drop_non_first"
+    },
+    {
+      "source_row_number": 2022,
+      "id": "11151.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On the Cuba embargo.",
+      "normalized_statement": "on the cuba embargo",
+      "reason": "cross_split_overlap_valid"
+    },
+    {
+      "source_row_number": 2600,
+      "id": "12055.json",
+      "label": "mostly-true",
+      "binary_label": "TRUE",
+      "statement": "Americans havent had a raise in 15 years.",
+      "normalized_statement": "americans havent had a raise in 15 years",
+      "reason": "cross_split_overlap_valid"
+    },
+    {
+      "source_row_number": 2711,
+      "id": "8919.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On repealing the 17th Amendment",
+      "normalized_statement": "on repealing the 17th amendment",
+      "reason": "consistent_duplicate_in_train_drop_non_first"
+    },
+    {
+      "source_row_number": 2860,
+      "id": "7756.json",
+      "label": "mostly-true",
+      "binary_label": "TRUE",
+      "statement": "Four balanced budgets in a row, with no new taxes for anyone. The best job growth in 12 years. Nearly 130,000 new private-sector jobs. Merit pay to reward New Jerseys best teachers, and the most education funding ever.",
+      "normalized_statement": "four balanced budgets in a row with no new taxes for anyone the best job growth in 12 years nearly 130 000 new private sector jobs merit pay to reward new jerseys best teachers and the most education funding ever",
+      "reason": "conflicting_labels_within_train"
+    },
+    {
+      "source_row_number": 2886,
+      "id": "2519.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On a cap-and-trade plan.",
+      "normalized_statement": "on a cap and trade plan",
+      "reason": "cross_split_overlap_test"
+    },
+    {
+      "source_row_number": 3270,
+      "id": "1211.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On a cap-and-trade plan.",
+      "normalized_statement": "on a cap and trade plan",
+      "reason": "cross_split_overlap_test"
+    },
+    {
+      "source_row_number": 3353,
+      "id": "11798.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "Martin Luther King Jr. was a Republican.",
+      "normalized_statement": "martin luther king jr was a republican",
+      "reason": "cross_split_overlap_valid"
+    },
+    {
+      "source_row_number": 3399,
+      "id": "2517.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "Social Security is a Ponzi scheme.",
+      "normalized_statement": "social security is a ponzi scheme",
+      "reason": "cross_split_overlap_valid"
+    },
+    {
+      "source_row_number": 3495,
+      "id": "3263.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On high-speed rail.",
+      "normalized_statement": "on high speed rail",
+      "reason": "cross_split_overlap_valid"
+    },
+    {
+      "source_row_number": 4305,
+      "id": "7228.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On same-sex marriage",
+      "normalized_statement": "on same sex marriage",
+      "reason": "consistent_duplicate_in_train_drop_non_first"
+    },
+    {
+      "source_row_number": 4400,
+      "id": "12942.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On the Trans-Pacific Partnership.",
+      "normalized_statement": "on the trans pacific partnership",
+      "reason": "consistent_duplicate_in_train_drop_non_first"
+    },
+    {
+      "source_row_number": 4853,
+      "id": "4669.json",
+      "label": "half-true",
+      "binary_label": "TRUE",
+      "statement": "During Sherrod Browns past decade as a D.C. politician, more than one out of every four jobs that has left America, left from Ohio. ... Sherrod Brown will own these horrendous Ohio job numbers next year.",
+      "normalized_statement": "during sherrod browns past decade as a d c politician more than one out of every four jobs that has left america left from ohio sherrod brown will own these horrendous ohio job numbers next year",
+      "reason": "consistent_duplicate_in_train_drop_non_first"
+    },
+    {
+      "source_row_number": 4954,
+      "id": "8591.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On changing the rules for filibusters on presidential nominees",
+      "normalized_statement": "on changing the rules for filibusters on presidential nominees",
+      "reason": "consistent_duplicate_in_train_drop_non_first"
+    },
+    {
+      "source_row_number": 6549,
+      "id": "4297.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On abortion.",
+      "normalized_statement": "on abortion",
+      "reason": "conflicting_labels_within_train"
+    },
+    {
+      "source_row_number": 6781,
+      "id": "995.json",
+      "label": "half-true",
+      "binary_label": "TRUE",
+      "statement": "On torture.",
+      "normalized_statement": "on torture",
+      "reason": "conflicting_labels_within_train"
+    },
+    {
+      "source_row_number": 6806,
+      "id": "11527.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On support for the Export-Import Bank",
+      "normalized_statement": "on support for the export import bank",
+      "reason": "consistent_duplicate_in_train_drop_non_first"
+    },
+    {
+      "source_row_number": 6988,
+      "id": "10586.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On the status of illegal immigrants",
+      "normalized_statement": "on the status of illegal immigrants",
+      "reason": "conflicting_labels_within_train"
+    },
+    {
+      "source_row_number": 7025,
+      "id": "601.json",
+      "label": "half-true",
+      "binary_label": "TRUE",
+      "statement": "On offshore drilling.",
+      "normalized_statement": "on offshore drilling",
+      "reason": "cross_split_overlap_test"
+    },
+    {
+      "source_row_number": 7250,
+      "id": "209.json",
+      "label": "half-true",
+      "binary_label": "TRUE",
+      "statement": "Barack Obama's health care plan \"would leave 15-million Americans out.\"",
+      "normalized_statement": "barack obama s health care plan would leave 15 million americans out",
+      "reason": "consistent_duplicate_in_train_drop_non_first"
+    },
+    {
+      "source_row_number": 7270,
+      "id": "10477.json",
+      "label": "half-true",
+      "binary_label": "TRUE",
+      "statement": "On the status of illegal immigrants",
+      "normalized_statement": "on the status of illegal immigrants",
+      "reason": "conflicting_labels_within_train"
+    },
+    {
+      "source_row_number": 7677,
+      "id": "12073.json",
+      "label": "true",
+      "binary_label": "TRUE",
+      "statement": "Six justices on the U.S. Supreme Court have been confirmed in presidential election years since 1912.",
+      "normalized_statement": "six justices on the u s supreme court have been confirmed in presidential election years since 1912",
+      "reason": "consistent_duplicate_in_train_drop_non_first"
+    },
+    {
+      "source_row_number": 8313,
+      "id": "10987.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On Common Core.",
+      "normalized_statement": "on common core",
+      "reason": "cross_split_overlap_test"
+    },
+    {
+      "source_row_number": 8769,
+      "id": "7761.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On support for gay marriage",
+      "normalized_statement": "on support for gay marriage",
+      "reason": "conflicting_labels_within_train"
+    },
+    {
+      "source_row_number": 8888,
+      "id": "8311.json",
+      "label": "half-true",
+      "binary_label": "TRUE",
+      "statement": "Some 20,000 Delphi salaried retirees lost up to 70 percent of their pensions as a result of political favoritism and backroom deals.",
+      "normalized_statement": "some 20 000 delphi salaried retirees lost up to 70 percent of their pensions as a result of political favoritism and backroom deals",
+      "reason": "conflicting_labels_within_train"
+    },
+    {
+      "source_row_number": 8936,
+      "id": "4720.json",
+      "label": "true",
+      "binary_label": "TRUE",
+      "statement": "Says Mitt Romney flip-flopped on abortion.",
+      "normalized_statement": "says mitt romney flip flopped on abortion",
+      "reason": "consistent_duplicate_in_train_drop_non_first"
+    },
+    {
+      "source_row_number": 9430,
+      "id": "12349.json",
+      "label": "half-true",
+      "binary_label": "TRUE",
+      "statement": "Twenty million Americans are out of work.",
+      "normalized_statement": "twenty million americans are out of work",
+      "reason": "consistent_duplicate_in_train_drop_non_first"
+    },
+    {
+      "source_row_number": 9580,
+      "id": "6622.json",
+      "label": "true",
+      "binary_label": "TRUE",
+      "statement": "Says Milken Institute rated San Antonio as nations top-performing local economy.",
+      "normalized_statement": "says milken institute rated san antonio as nations top performing local economy",
+      "reason": "cross_split_overlap_test"
+    },
+    {
+      "source_row_number": 9672,
+      "id": "8589.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "On changing the rules for filibusters on presidential nominees",
+      "normalized_statement": "on changing the rules for filibusters on presidential nominees",
+      "reason": "consistent_duplicate_in_train_drop_non_first"
+    },
+    {
+      "source_row_number": 9780,
+      "id": "5822.json",
+      "label": "barely-true",
+      "binary_label": "FALSE",
+      "statement": "Some 20,000 Delphi salaried retirees lost up to 70 percent of their pensions as a result of political favoritism and backroom deals.",
+      "normalized_statement": "some 20 000 delphi salaried retirees lost up to 70 percent of their pensions as a result of political favoritism and backroom deals",
+      "reason": "conflicting_labels_within_train"
+    },
+    {
+      "source_row_number": 10040,
+      "id": "6918.json",
+      "label": "false",
+      "binary_label": "FALSE",
+      "statement": "Signs letter saying Consumer Product Safety Commission is acting without consultation or input from the company to stop the sale of Buckyballs.",
+      "normalized_statement": "signs letter saying consumer product safety commission is acting without consultation or input from the company to stop the sale of buckyballs",
+      "reason": "cross_split_overlap_valid"
+    }
+  ]
+}

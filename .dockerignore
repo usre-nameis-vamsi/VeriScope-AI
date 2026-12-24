@@ -1,0 +1,46 @@
+# Git & local environments
+.git/
+.venv/
+venv/
+ENV/
+.env
+.env.*
+backend/.env
+frontend/.env
+
+# Python caches & tests
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+tests/
+backend/tests/
+
+# Frontend build / deps (copied selectively inside frontend build if needed)
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+coverage/
+
+# Non-runtime datasets, legacy artifacts, notebooks, and docs
+data/
+liar_dataset/
+images/
+docs/
+scripts/
+*.csv
+*.tsv
+*.ipynb
+final_model.sav
+model.pkl
+*.sql
+*.sql.gz
+*.dump
+*.db
+*.sqlite
+*.sqlite3
+*.log
+tmp/

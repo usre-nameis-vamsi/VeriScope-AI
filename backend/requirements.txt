@@ -1,0 +1,20 @@
+# VeriScope AI FastAPI Backend Dependencies (matched to project .venv)
+-r ../requirements-runtime.txt
+fastapi==0.168.3
+httpx2==2.18.1
+starlette==1.10.0
+uvicorn==0.58.0
+sqlalchemy==2.1.10
+alembic==1.20.1
+psycopg==3.3.10
+psycopg-binary==3.3.10
+Mako==1.4.3
+python-dotenv==1.2.4
+python-multipart==0.0.37
+requests==2.34.2
+argon2-cffi==25.1.0
+PyJWT==2.15.1
+cryptography==51.0.1
+google-auth==2.63.7
+email-validator==2.4.0
+dnspython==2.9.2

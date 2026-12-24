@@ -1,0 +1,1850 @@
+{
+  "project": "VeriScope AI - Phase 1.4 Binary Baseline",
+  "model_artifact": "models/binary_baseline/model.joblib",
+  "selected_model": {
+    "name": "logreg_c0.5_balanced_sub",
+    "algorithm": "LogisticRegression",
+    "hyperparameters": {
+      "C": 0.5,
+      "class_weight": "balanced",
+      "random_state": 42
+    },
+    "vocab_size": 25000,
+    "selection_criterion": "Maximum validation Macro F1-score (tie-break: accuracy, ROC-AUC)"
+  },
+  "preprocessing_config": {
+    "unicode_normalization": "NFKC",
+    "lowercase": true,
+    "normalize_urls": true,
+    "remove_control_chars": true,
+    "preserve_punctuation": true,
+    "preserve_negation": true
+  },
+  "tfidf_config": {
+    "ngram_range": [
+      1,
+      2
+    ],
+    "min_df": 2,
+    "max_df": 0.95,
+    "max_features": 25000,
+    "sublinear_tf": true,
+    "stop_words_mode": "none",
+    "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+  },
+  "datasets": {
+    "train": {
+      "path": "data/processed/train_clean.csv",
+      "n_samples": 10231,
+      "class_counts": {
+        "FALSE": 4475,
+        "TRUE": 5756
+      },
+      "sha256": "E146E7AA9865E01B4AC61737F4734A4C8F8F27D581A4CCDECCEC512681A96BEA"
+    },
+    "validation": {
+      "path": "data/processed/validation_clean.csv",
+      "n_samples": 1284,
+      "class_counts": {
+        "FALSE": 616,
+        "TRUE": 668
+      },
+      "sha256": "6107B4AA16127E9811E26F0A44AD7C0CEF6BAEEECEFFA68D3E5120C054898FD4"
+    },
+    "test": {
+      "path": "data/processed/test_clean.csv",
+      "n_samples": 1283,
+      "class_counts": {
+        "FALSE": 556,
+        "TRUE": 727
+      },
+      "sha256": "05FDA2F4EF4FA7148483055FF7B8AD011CB71D5277188D43F7421AD724629E44"
+    }
+  },
+  "library_versions": {
+    "python": "3.12.10",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "scipy": "1.18.1",
+    "scikit_learn": "1.10.0",
+    "joblib": "1.6.0",
+    "matplotlib": "3.11.2",
+    "seaborn": "0.13.2",
+    "nltk": "3.10.4",
+    "pydantic": "2.14.4"
+  },
+  "best_logistic_regression_validation": {
+    "name": "logreg_c0.5_balanced_sub",
+    "algorithm": "LogisticRegression",
+    "C": 0.5,
+    "class_weight": "balanced",
+    "random_state": 42,
+    "tfidf_config": {
+      "ngram_range": [
+        1,
+        2
+      ],
+      "min_df": 2,
+      "max_df": 0.95,
+      "max_features": 25000,
+      "sublinear_tf": true,
+      "stop_words_mode": "none",
+      "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+    },
+    "vocab_size": 25000,
+    "validation_metrics": {
+      "n_samples": 1284,
+      "accuracy": 0.6230529595015576,
+      "precision": 0.6381381381381381,
+      "recall": 0.6362275449101796,
+      "f1_positive": 0.6371814092953523,
+      "macro_f1": 0.6224804939507556,
+      "weighted_f1": 0.6230758581235897,
+      "roc_auc": 0.675609009254219,
+      "score_source": "predict_proba",
+      "per_class": {
+        "FALSE": {
+          "precision": 0.6067961165048543,
+          "recall": 0.6087662337662337,
+          "f1": 0.6077795786061588,
+          "support": 616
+        },
+        "TRUE": {
+          "precision": 0.6381381381381381,
+          "recall": 0.6362275449101796,
+          "f1": 0.6371814092953523,
+          "support": 668
+        }
+      },
+      "confusion_matrix": [
+        [
+          375,
+          241
+        ],
+        [
+          243,
+          425
+        ]
+      ],
+      "classification_report": {
+        "FALSE": {
+          "precision": 0.6067961165048543,
+          "recall": 0.6087662337662337,
+          "f1-score": 0.6077795786061588,
+          "support": 616.0
+        },
+        "TRUE": {
+          "precision": 0.6381381381381381,
+          "recall": 0.6362275449101796,
+          "f1-score": 0.6371814092953523,
+          "support": 668.0
+        },
+        "accuracy": 0.6230529595015576,
+        "macro avg": {
+          "precision": 0.6224671273214962,
+          "recall": 0.6224968893382067,
+          "f1-score": 0.6224804939507556,
+          "support": 1284.0
+        },
+        "weighted avg": {
+          "precision": 0.623101778849896,
+          "recall": 0.6230529595015576,
+          "f1-score": 0.6230758581235897,
+          "support": 1284.0
+        }
+      },
+      "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6068    0.6088    0.6078       616\n        TRUE     0.6381    0.6362    0.6372       668\n\n    accuracy                         0.6231      1284\n   macro avg     0.6225    0.6225    0.6225      1284\nweighted avg     0.6231    0.6231    0.6231      1284\n"
+    }
+  },
+  "best_linear_svm_validation": {
+    "name": "linsvc_c0.1_balanced_sub",
+    "algorithm": "LinearSVC",
+    "C": 0.1,
+    "class_weight": "balanced",
+    "random_state": 42,
+    "tfidf_config": {
+      "ngram_range": [
+        1,
+        2
+      ],
+      "min_df": 2,
+      "max_df": 0.95,
+      "max_features": 25000,
+      "sublinear_tf": true,
+      "stop_words_mode": "none",
+      "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+    },
+    "vocab_size": 25000,
+    "validation_metrics": {
+      "n_samples": 1284,
+      "accuracy": 0.618380062305296,
+      "precision": 0.6316568047337278,
+      "recall": 0.6392215568862275,
+      "f1_positive": 0.6354166666666666,
+      "macro_f1": 0.6175449346405228,
+      "weighted_f1": 0.6182687119499928,
+      "roc_auc": 0.6727535189361536,
+      "score_source": "decision_function",
+      "per_class": {
+        "FALSE": {
+          "precision": 0.6036184210526315,
+          "recall": 0.5957792207792207,
+          "f1": 0.5996732026143791,
+          "support": 616
+        },
+        "TRUE": {
+          "precision": 0.6316568047337278,
+          "recall": 0.6392215568862275,
+          "f1": 0.6354166666666666,
+          "support": 668
+        }
+      },
+      "confusion_matrix": [
+        [
+          367,
+          249
+        ],
+        [
+          241,
+          427
+        ]
+      ],
+      "classification_report": {
+        "FALSE": {
+          "precision": 0.6036184210526315,
+          "recall": 0.5957792207792207,
+          "f1-score": 0.5996732026143791,
+          "support": 616.0
+        },
+        "TRUE": {
+          "precision": 0.6316568047337278,
+          "recall": 0.6392215568862275,
+          "f1-score": 0.6354166666666666,
+          "support": 668.0
+        },
+        "accuracy": 0.618380062305296,
+        "macro avg": {
+          "precision": 0.6176376128931796,
+          "recall": 0.6175003888327242,
+          "f1-score": 0.6175449346405228,
+          "support": 1284.0
+        },
+        "weighted avg": {
+          "precision": 0.6182053683259745,
+          "recall": 0.618380062305296,
+          "f1-score": 0.6182687119499928,
+          "support": 1284.0
+        }
+      },
+      "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6036    0.5958    0.5997       616\n        TRUE     0.6317    0.6392    0.6354       668\n\n    accuracy                         0.6184      1284\n   macro avg     0.6176    0.6175    0.6175      1284\nweighted avg     0.6182    0.6184    0.6183      1284\n"
+    }
+  },
+  "all_validation_experiments": [
+    {
+      "name": "logreg_c0.25_none_sub",
+      "algorithm": "LogisticRegression",
+      "C": 0.25,
+      "class_weight": null,
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 25000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.618380062305296,
+        "precision": 0.5915637860082305,
+        "recall": 0.8607784431137725,
+        "f1_positive": 0.7012195121951219,
+        "macro_f1": 0.5866011354079058,
+        "weighted_f1": 0.5912430011344908,
+        "roc_auc": 0.6768435531534333,
+        "score_source": "predict_proba",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.7019230769230769,
+            "recall": 0.3555194805194805,
+            "f1": 0.47198275862068967,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.5915637860082305,
+            "recall": 0.8607784431137725,
+            "f1": 0.7012195121951219,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            219,
+            397
+          ],
+          [
+            93,
+            575
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.7019230769230769,
+            "recall": 0.3555194805194805,
+            "f1-score": 0.47198275862068967,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.5915637860082305,
+            "recall": 0.8607784431137725,
+            "f1-score": 0.7012195121951219,
+            "support": 668.0
+          },
+          "accuracy": 0.618380062305296,
+          "macro avg": {
+            "precision": 0.6467434314656537,
+            "recall": 0.6081489618166265,
+            "f1-score": 0.5866011354079058,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6445087417742315,
+            "recall": 0.618380062305296,
+            "f1-score": 0.5912430011344908,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.7019    0.3555    0.4720       616\n        TRUE     0.5916    0.8608    0.7012       668\n\n    accuracy                         0.6184      1284\n   macro avg     0.6467    0.6081    0.5866      1284\nweighted avg     0.6445    0.6184    0.5912      1284\n"
+      }
+    },
+    {
+      "name": "logreg_c0.5_none_sub",
+      "algorithm": "LogisticRegression",
+      "C": 0.5,
+      "class_weight": null,
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 25000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.6285046728971962,
+        "precision": 0.6091428571428571,
+        "recall": 0.7979041916167665,
+        "f1_positive": 0.6908619572261827,
+        "macro_f1": 0.6127480517838231,
+        "weighted_f1": 0.6159115432814887,
+        "roc_auc": 0.6760099930010108,
+        "score_source": "predict_proba",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.6699266503667481,
+            "recall": 0.4448051948051948,
+            "f1": 0.5346341463414634,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6091428571428571,
+            "recall": 0.7979041916167665,
+            "f1": 0.6908619572261827,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            274,
+            342
+          ],
+          [
+            135,
+            533
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.6699266503667481,
+            "recall": 0.4448051948051948,
+            "f1-score": 0.5346341463414634,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6091428571428571,
+            "recall": 0.7979041916167665,
+            "f1-score": 0.6908619572261827,
+            "support": 668.0
+          },
+          "accuracy": 0.6285046728971962,
+          "macro avg": {
+            "precision": 0.6395347537548026,
+            "recall": 0.6213546932109807,
+            "f1-score": 0.6127480517838231,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6383039292814217,
+            "recall": 0.6285046728971962,
+            "f1-score": 0.6159115432814887,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6699    0.4448    0.5346       616\n        TRUE     0.6091    0.7979    0.6909       668\n\n    accuracy                         0.6285      1284\n   macro avg     0.6395    0.6214    0.6127      1284\nweighted avg     0.6383    0.6285    0.6159      1284\n"
+      }
+    },
+    {
+      "name": "logreg_c1.0_none_sub",
+      "algorithm": "LogisticRegression",
+      "C": 1.0,
+      "class_weight": null,
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 25000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.6191588785046729,
+        "precision": 0.6077015643802648,
+        "recall": 0.7559880239520959,
+        "f1_positive": 0.6737825216811207,
+        "macro_f1": 0.608172832402768,
+        "weighted_f1": 0.6108299226227637,
+        "roc_auc": 0.6721921416906447,
+        "score_source": "predict_proba",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.6401766004415012,
+            "recall": 0.4707792207792208,
+            "f1": 0.5425631431244153,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6077015643802648,
+            "recall": 0.7559880239520959,
+            "f1": 0.6737825216811207,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            290,
+            326
+          ],
+          [
+            163,
+            505
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.6401766004415012,
+            "recall": 0.4707792207792208,
+            "f1-score": 0.5425631431244153,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6077015643802648,
+            "recall": 0.7559880239520959,
+            "f1-score": 0.6737825216811207,
+            "support": 668.0
+          },
+          "accuracy": 0.6191588785046729,
+          "macro avg": {
+            "precision": 0.623939082410883,
+            "recall": 0.6133836223656584,
+            "f1-score": 0.608172832402768,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6232814882227271,
+            "recall": 0.6191588785046729,
+            "f1-score": 0.6108299226227637,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6402    0.4708    0.5426       616\n        TRUE     0.6077    0.7560    0.6738       668\n\n    accuracy                         0.6192      1284\n   macro avg     0.6239    0.6134    0.6082      1284\nweighted avg     0.6233    0.6192    0.6108      1284\n"
+      }
+    },
+    {
+      "name": "logreg_c2.0_none_sub",
+      "algorithm": "LogisticRegression",
+      "C": 2.0,
+      "class_weight": null,
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 25000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.6129283489096573,
+        "precision": 0.6072772898368883,
+        "recall": 0.7245508982035929,
+        "f1_positive": 0.6607508532423209,
+        "macro_f1": 0.6050807756692111,
+        "weighted_f1": 0.6073353270974057,
+        "roc_auc": 0.6649744342483864,
+        "score_source": "predict_proba",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.62217659137577,
+            "recall": 0.49188311688311687,
+            "f1": 0.5494106980961015,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6072772898368883,
+            "recall": 0.7245508982035929,
+            "f1": 0.6607508532423209,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            303,
+            313
+          ],
+          [
+            184,
+            484
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.62217659137577,
+            "recall": 0.49188311688311687,
+            "f1-score": 0.5494106980961015,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6072772898368883,
+            "recall": 0.7245508982035929,
+            "f1-score": 0.6607508532423209,
+            "support": 668.0
+          },
+          "accuracy": 0.6129283489096573,
+          "macro avg": {
+            "precision": 0.6147269406063292,
+            "recall": 0.6082170075433548,
+            "f1-score": 0.6050807756692111,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6144252413539841,
+            "recall": 0.6129283489096573,
+            "f1-score": 0.6073353270974057,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6222    0.4919    0.5494       616\n        TRUE     0.6073    0.7246    0.6608       668\n\n    accuracy                         0.6129      1284\n   macro avg     0.6147    0.6082    0.6051      1284\nweighted avg     0.6144    0.6129    0.6073      1284\n"
+      }
+    },
+    {
+      "name": "logreg_c0.5_balanced_sub",
+      "algorithm": "LogisticRegression",
+      "C": 0.5,
+      "class_weight": "balanced",
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 25000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.6230529595015576,
+        "precision": 0.6381381381381381,
+        "recall": 0.6362275449101796,
+        "f1_positive": 0.6371814092953523,
+        "macro_f1": 0.6224804939507556,
+        "weighted_f1": 0.6230758581235897,
+        "roc_auc": 0.675609009254219,
+        "score_source": "predict_proba",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.6067961165048543,
+            "recall": 0.6087662337662337,
+            "f1": 0.6077795786061588,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6381381381381381,
+            "recall": 0.6362275449101796,
+            "f1": 0.6371814092953523,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            375,
+            241
+          ],
+          [
+            243,
+            425
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.6067961165048543,
+            "recall": 0.6087662337662337,
+            "f1-score": 0.6077795786061588,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6381381381381381,
+            "recall": 0.6362275449101796,
+            "f1-score": 0.6371814092953523,
+            "support": 668.0
+          },
+          "accuracy": 0.6230529595015576,
+          "macro avg": {
+            "precision": 0.6224671273214962,
+            "recall": 0.6224968893382067,
+            "f1-score": 0.6224804939507556,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.623101778849896,
+            "recall": 0.6230529595015576,
+            "f1-score": 0.6230758581235897,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6068    0.6088    0.6078       616\n        TRUE     0.6381    0.6362    0.6372       668\n\n    accuracy                         0.6231      1284\n   macro avg     0.6225    0.6225    0.6225      1284\nweighted avg     0.6231    0.6231    0.6231      1284\n"
+      }
+    },
+    {
+      "name": "logreg_c1.0_balanced_sub",
+      "algorithm": "LogisticRegression",
+      "C": 1.0,
+      "class_weight": "balanced",
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 25000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.618380062305296,
+        "precision": 0.6316568047337278,
+        "recall": 0.6392215568862275,
+        "f1_positive": 0.6354166666666666,
+        "macro_f1": 0.6175449346405228,
+        "weighted_f1": 0.6182687119499928,
+        "roc_auc": 0.671684228944708,
+        "score_source": "predict_proba",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.6036184210526315,
+            "recall": 0.5957792207792207,
+            "f1": 0.5996732026143791,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6316568047337278,
+            "recall": 0.6392215568862275,
+            "f1": 0.6354166666666666,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            367,
+            249
+          ],
+          [
+            241,
+            427
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.6036184210526315,
+            "recall": 0.5957792207792207,
+            "f1-score": 0.5996732026143791,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6316568047337278,
+            "recall": 0.6392215568862275,
+            "f1-score": 0.6354166666666666,
+            "support": 668.0
+          },
+          "accuracy": 0.618380062305296,
+          "macro avg": {
+            "precision": 0.6176376128931796,
+            "recall": 0.6175003888327242,
+            "f1-score": 0.6175449346405228,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6182053683259745,
+            "recall": 0.618380062305296,
+            "f1-score": 0.6182687119499928,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6036    0.5958    0.5997       616\n        TRUE     0.6317    0.6392    0.6354       668\n\n    accuracy                         0.6184      1284\n   macro avg     0.6176    0.6175    0.6175      1284\nweighted avg     0.6182    0.6184    0.6183      1284\n"
+      }
+    },
+    {
+      "name": "logreg_c1.0_none_nosub",
+      "algorithm": "LogisticRegression",
+      "C": 1.0,
+      "class_weight": null,
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": false,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 25000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.6199376947040498,
+        "precision": 0.6092233009708737,
+        "recall": 0.7514970059880239,
+        "f1_positive": 0.6729222520107239,
+        "macro_f1": 0.6096953267488563,
+        "weighted_f1": 0.6122559187376547,
+        "roc_auc": 0.6706489618166265,
+        "score_source": "predict_proba",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.6391304347826087,
+            "recall": 0.4772727272727273,
+            "f1": 0.5464684014869888,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6092233009708737,
+            "recall": 0.7514970059880239,
+            "f1": 0.6729222520107239,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            294,
+            322
+          ],
+          [
+            166,
+            502
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.6391304347826087,
+            "recall": 0.4772727272727273,
+            "f1-score": 0.5464684014869888,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6092233009708737,
+            "recall": 0.7514970059880239,
+            "f1-score": 0.6729222520107239,
+            "support": 668.0
+          },
+          "accuracy": 0.6199376947040498,
+          "macro avg": {
+            "precision": 0.6241768678767412,
+            "recall": 0.6143848666303756,
+            "f1-score": 0.6096953267488563,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6235712717092139,
+            "recall": 0.6199376947040498,
+            "f1-score": 0.6122559187376547,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6391    0.4773    0.5465       616\n        TRUE     0.6092    0.7515    0.6729       668\n\n    accuracy                         0.6199      1284\n   macro avg     0.6242    0.6144    0.6097      1284\nweighted avg     0.6236    0.6199    0.6123      1284\n"
+      }
+    },
+    {
+      "name": "logreg_c1.0_negsafe_sub",
+      "algorithm": "LogisticRegression",
+      "C": 1.0,
+      "class_weight": null,
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "negation_safe",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 14985,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.6129283489096573,
+        "precision": 0.6023952095808384,
+        "recall": 0.7529940119760479,
+        "f1_positive": 0.669328010645376,
+        "macro_f1": 0.6013306719893546,
+        "weighted_f1": 0.6040844582900657,
+        "roc_auc": 0.6535646239987557,
+        "score_source": "predict_proba",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.6325167037861915,
+            "recall": 0.461038961038961,
+            "f1": 0.5333333333333333,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6023952095808384,
+            "recall": 0.7529940119760479,
+            "f1": 0.669328010645376,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            284,
+            332
+          ],
+          [
+            165,
+            503
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.6325167037861915,
+            "recall": 0.461038961038961,
+            "f1-score": 0.5333333333333333,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6023952095808384,
+            "recall": 0.7529940119760479,
+            "f1-score": 0.669328010645376,
+            "support": 668.0
+          },
+          "accuracy": 0.6129283489096573,
+          "macro avg": {
+            "precision": 0.6174559566835149,
+            "recall": 0.6070164865075045,
+            "f1-score": 0.6013306719893546,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6168460198849642,
+            "recall": 0.6129283489096573,
+            "f1-score": 0.6040844582900657,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6325    0.4610    0.5333       616\n        TRUE     0.6024    0.7530    0.6693       668\n\n    accuracy                         0.6129      1284\n   macro avg     0.6175    0.6070    0.6013      1284\nweighted avg     0.6168    0.6129    0.6041      1284\n"
+      }
+    },
+    {
+      "name": "logreg_c1.0_englishsw_sub",
+      "algorithm": "LogisticRegression",
+      "C": 1.0,
+      "class_weight": null,
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "english",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 14697,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.6137071651090342,
+        "precision": 0.6038647342995169,
+        "recall": 0.7485029940119761,
+        "f1_positive": 0.6684491978609626,
+        "macro_f1": 0.6028813153483917,
+        "weighted_f1": 0.6055367124594928,
+        "roc_auc": 0.6519606890115872,
+        "score_source": "predict_proba",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.631578947368421,
+            "recall": 0.4675324675324675,
+            "f1": 0.5373134328358209,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6038647342995169,
+            "recall": 0.7485029940119761,
+            "f1": 0.6684491978609626,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            288,
+            328
+          ],
+          [
+            168,
+            500
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.631578947368421,
+            "recall": 0.4675324675324675,
+            "f1-score": 0.5373134328358209,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6038647342995169,
+            "recall": 0.7485029940119761,
+            "f1-score": 0.6684491978609626,
+            "support": 668.0
+          },
+          "accuracy": 0.6137071651090342,
+          "macro avg": {
+            "precision": 0.617721840833969,
+            "recall": 0.6080177307722218,
+            "f1-score": 0.6028813153483917,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6171606496036017,
+            "recall": 0.6137071651090342,
+            "f1-score": 0.6055367124594928,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6316    0.4675    0.5373       616\n        TRUE     0.6039    0.7485    0.6684       668\n\n    accuracy                         0.6137      1284\n   macro avg     0.6177    0.6080    0.6029      1284\nweighted avg     0.6172    0.6137    0.6055      1284\n"
+      }
+    },
+    {
+      "name": "logreg_c0.5_compact_sub",
+      "algorithm": "LogisticRegression",
+      "C": 0.5,
+      "class_weight": null,
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 3,
+        "max_df": 0.9,
+        "max_features": 15000,
+        "sublinear_tf": true,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 15000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.6269470404984424,
+        "precision": 0.6092485549132948,
+        "recall": 0.7889221556886228,
+        "f1_positive": 0.6875407697325505,
+        "macro_f1": 0.6123694186827005,
+        "weighted_f1": 0.6154137413108876,
+        "roc_auc": 0.6744425110817326,
+        "score_source": "predict_proba",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.6634844868735084,
+            "recall": 0.4512987012987013,
+            "f1": 0.5371980676328503,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6092485549132948,
+            "recall": 0.7889221556886228,
+            "f1": 0.6875407697325505,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            278,
+            338
+          ],
+          [
+            141,
+            527
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.6634844868735084,
+            "recall": 0.4512987012987013,
+            "f1-score": 0.5371980676328503,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6092485549132948,
+            "recall": 0.7889221556886228,
+            "f1-score": 0.6875407697325505,
+            "support": 668.0
+          },
+          "accuracy": 0.6269470404984424,
+          "macro avg": {
+            "precision": 0.6363665208934015,
+            "recall": 0.620110428493662,
+            "f1-score": 0.6123694186827005,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6352682855110297,
+            "recall": 0.6269470404984424,
+            "f1-score": 0.6154137413108876,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6635    0.4513    0.5372       616\n        TRUE     0.6092    0.7889    0.6875       668\n\n    accuracy                         0.6269      1284\n   macro avg     0.6364    0.6201    0.6124      1284\nweighted avg     0.6353    0.6269    0.6154      1284\n"
+      }
+    },
+    {
+      "name": "linsvc_c0.1_none_sub",
+      "algorithm": "LinearSVC",
+      "C": 0.1,
+      "class_weight": null,
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 25000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.6222741433021807,
+        "precision": 0.6087990487514863,
+        "recall": 0.7664670658682635,
+        "f1_positive": 0.6785950960901259,
+        "macro_f1": 0.6103079352027589,
+        "weighted_f1": 0.6130734588524029,
+        "roc_auc": 0.6733416284314487,
+        "score_source": "decision_function",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.6478555304740407,
+            "recall": 0.4659090909090909,
+            "f1": 0.5420207743153919,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6087990487514863,
+            "recall": 0.7664670658682635,
+            "f1": 0.6785950960901259,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            287,
+            329
+          ],
+          [
+            156,
+            512
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.6478555304740407,
+            "recall": 0.4659090909090909,
+            "f1-score": 0.5420207743153919,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6087990487514863,
+            "recall": 0.7664670658682635,
+            "f1-score": 0.6785950960901259,
+            "support": 668.0
+          },
+          "accuracy": 0.6222741433021807,
+          "macro avg": {
+            "precision": 0.6283272896127634,
+            "recall": 0.6161880783886772,
+            "f1-score": 0.6103079352027589,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6275364262757025,
+            "recall": 0.6222741433021807,
+            "f1-score": 0.6130734588524029,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6479    0.4659    0.5420       616\n        TRUE     0.6088    0.7665    0.6786       668\n\n    accuracy                         0.6223      1284\n   macro avg     0.6283    0.6162    0.6103      1284\nweighted avg     0.6275    0.6223    0.6131      1284\n"
+      }
+    },
+    {
+      "name": "linsvc_c0.25_none_sub",
+      "algorithm": "LinearSVC",
+      "C": 0.25,
+      "class_weight": null,
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 25000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.618380062305296,
+        "precision": 0.6120906801007556,
+        "recall": 0.7275449101796407,
+        "f1_positive": 0.66484268125855,
+        "macro_f1": 0.6109023532875029,
+        "weighted_f1": 0.6130868525511278,
+        "roc_auc": 0.662639007698888,
+        "score_source": "decision_function",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.6285714285714286,
+            "recall": 0.5,
+            "f1": 0.5569620253164557,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6120906801007556,
+            "recall": 0.7275449101796407,
+            "f1": 0.66484268125855,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            308,
+            308
+          ],
+          [
+            182,
+            486
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.6285714285714286,
+            "recall": 0.5,
+            "f1-score": 0.5569620253164557,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6120906801007556,
+            "recall": 0.7275449101796407,
+            "f1-score": 0.66484268125855,
+            "support": 668.0
+          },
+          "accuracy": 0.618380062305296,
+          "macro avg": {
+            "precision": 0.620331054336092,
+            "recall": 0.6137724550898204,
+            "f1-score": 0.6109023532875029,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6199973320150349,
+            "recall": 0.618380062305296,
+            "f1-score": 0.6130868525511278,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6286    0.5000    0.5570       616\n        TRUE     0.6121    0.7275    0.6648       668\n\n    accuracy                         0.6184      1284\n   macro avg     0.6203    0.6138    0.6109      1284\nweighted avg     0.6200    0.6184    0.6131      1284\n"
+      }
+    },
+    {
+      "name": "linsvc_c0.5_none_sub",
+      "algorithm": "LinearSVC",
+      "C": 0.5,
+      "class_weight": null,
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 25000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.6098130841121495,
+        "precision": 0.6094364351245085,
+        "recall": 0.6961077844311377,
+        "f1_positive": 0.649895178197065,
+        "macro_f1": 0.6046309664072396,
+        "weighted_f1": 0.6064640964797248,
+        "roc_auc": 0.6514236138113384,
+        "score_source": "decision_function",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.6103646833013435,
+            "recall": 0.5162337662337663,
+            "f1": 0.5593667546174143,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6094364351245085,
+            "recall": 0.6961077844311377,
+            "f1": 0.649895178197065,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            318,
+            298
+          ],
+          [
+            203,
+            465
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.6103646833013435,
+            "recall": 0.5162337662337663,
+            "f1-score": 0.5593667546174143,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6094364351245085,
+            "recall": 0.6961077844311377,
+            "f1-score": 0.649895178197065,
+            "support": 668.0
+          },
+          "accuracy": 0.6098130841121495,
+          "macro avg": {
+            "precision": 0.6099005592129261,
+            "recall": 0.606170775332452,
+            "f1-score": 0.6046309664072396,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6098817629102798,
+            "recall": 0.6098130841121495,
+            "f1-score": 0.6064640964797248,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6104    0.5162    0.5594       616\n        TRUE     0.6094    0.6961    0.6499       668\n\n    accuracy                         0.6098      1284\n   macro avg     0.6099    0.6062    0.6046      1284\nweighted avg     0.6099    0.6098    0.6065      1284\n"
+      }
+    },
+    {
+      "name": "linsvc_c1.0_none_sub",
+      "algorithm": "LinearSVC",
+      "C": 1.0,
+      "class_weight": null,
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 25000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.6059190031152648,
+        "precision": 0.6071428571428571,
+        "recall": 0.687125748502994,
+        "f1_positive": 0.6446629213483146,
+        "macro_f1": 0.6011776145203112,
+        "weighted_f1": 0.6029387017127225,
+        "roc_auc": 0.6404342289447079,
+        "score_source": "decision_function",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.6041666666666666,
+            "recall": 0.5178571428571429,
+            "f1": 0.5576923076923077,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6071428571428571,
+            "recall": 0.687125748502994,
+            "f1": 0.6446629213483146,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            319,
+            297
+          ],
+          [
+            209,
+            459
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.6041666666666666,
+            "recall": 0.5178571428571429,
+            "f1-score": 0.5576923076923077,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6071428571428571,
+            "recall": 0.687125748502994,
+            "f1-score": 0.6446629213483146,
+            "support": 668.0
+          },
+          "accuracy": 0.6059190031152648,
+          "macro avg": {
+            "precision": 0.6056547619047619,
+            "recall": 0.6024914456800685,
+            "f1-score": 0.6011776145203112,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6057150274439994,
+            "recall": 0.6059190031152648,
+            "f1-score": 0.6029387017127225,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6042    0.5179    0.5577       616\n        TRUE     0.6071    0.6871    0.6447       668\n\n    accuracy                         0.6059      1284\n   macro avg     0.6057    0.6025    0.6012      1284\nweighted avg     0.6057    0.6059    0.6029      1284\n"
+      }
+    },
+    {
+      "name": "linsvc_c0.1_balanced_sub",
+      "algorithm": "LinearSVC",
+      "C": 0.1,
+      "class_weight": "balanced",
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 25000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.618380062305296,
+        "precision": 0.6316568047337278,
+        "recall": 0.6392215568862275,
+        "f1_positive": 0.6354166666666666,
+        "macro_f1": 0.6175449346405228,
+        "weighted_f1": 0.6182687119499928,
+        "roc_auc": 0.6727535189361536,
+        "score_source": "decision_function",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.6036184210526315,
+            "recall": 0.5957792207792207,
+            "f1": 0.5996732026143791,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6316568047337278,
+            "recall": 0.6392215568862275,
+            "f1": 0.6354166666666666,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            367,
+            249
+          ],
+          [
+            241,
+            427
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.6036184210526315,
+            "recall": 0.5957792207792207,
+            "f1-score": 0.5996732026143791,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6316568047337278,
+            "recall": 0.6392215568862275,
+            "f1-score": 0.6354166666666666,
+            "support": 668.0
+          },
+          "accuracy": 0.618380062305296,
+          "macro avg": {
+            "precision": 0.6176376128931796,
+            "recall": 0.6175003888327242,
+            "f1-score": 0.6175449346405228,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6182053683259745,
+            "recall": 0.618380062305296,
+            "f1-score": 0.6182687119499928,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6036    0.5958    0.5997       616\n        TRUE     0.6317    0.6392    0.6354       668\n\n    accuracy                         0.6184      1284\n   macro avg     0.6176    0.6175    0.6175      1284\nweighted avg     0.6182    0.6184    0.6183      1284\n"
+      }
+    },
+    {
+      "name": "linsvc_c0.25_balanced_sub",
+      "algorithm": "LinearSVC",
+      "C": 0.25,
+      "class_weight": "balanced",
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 25000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.6129283489096573,
+        "precision": 0.6266666666666667,
+        "recall": 0.6332335329341318,
+        "f1_positive": 0.6299329858525688,
+        "macro_f1": 0.6121093500691416,
+        "weighted_f1": 0.6128311795556979,
+        "roc_auc": 0.6619877128859164,
+        "score_source": "decision_function",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.5977011494252874,
+            "recall": 0.5909090909090909,
+            "f1": 0.5942857142857143,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6266666666666667,
+            "recall": 0.6332335329341318,
+            "f1": 0.6299329858525688,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            364,
+            252
+          ],
+          [
+            245,
+            423
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.5977011494252874,
+            "recall": 0.5909090909090909,
+            "f1-score": 0.5942857142857143,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6266666666666667,
+            "recall": 0.6332335329341318,
+            "f1-score": 0.6299329858525688,
+            "support": 668.0
+          },
+          "accuracy": 0.6129283489096573,
+          "macro avg": {
+            "precision": 0.612183908045977,
+            "recall": 0.6120713119216113,
+            "f1-score": 0.6121093500691416,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.612770437211301,
+            "recall": 0.6129283489096573,
+            "f1-score": 0.6128311795556979,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.5977    0.5909    0.5943       616\n        TRUE     0.6267    0.6332    0.6299       668\n\n    accuracy                         0.6129      1284\n   macro avg     0.6122    0.6121    0.6121      1284\nweighted avg     0.6128    0.6129    0.6128      1284\n"
+      }
+    },
+    {
+      "name": "linsvc_c0.25_negsafe_sub",
+      "algorithm": "LinearSVC",
+      "C": 0.25,
+      "class_weight": null,
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 2,
+        "max_df": 0.95,
+        "max_features": 25000,
+        "sublinear_tf": true,
+        "stop_words_mode": "negation_safe",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 14985,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.6035825545171339,
+        "precision": 0.6015325670498084,
+        "recall": 0.7050898203592815,
+        "f1_positive": 0.6492074431426602,
+        "macro_f1": 0.5967612864773283,
+        "weighted_f1": 0.5988852741304415,
+        "roc_auc": 0.6421402325219691,
+        "score_source": "decision_function",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.6067864271457086,
+            "recall": 0.4935064935064935,
+            "f1": 0.5443151298119964,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.6015325670498084,
+            "recall": 0.7050898203592815,
+            "f1": 0.6492074431426602,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            304,
+            312
+          ],
+          [
+            197,
+            471
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.6067864271457086,
+            "recall": 0.4935064935064935,
+            "f1-score": 0.5443151298119964,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.6015325670498084,
+            "recall": 0.7050898203592815,
+            "f1-score": 0.6492074431426602,
+            "support": 668.0
+          },
+          "accuracy": 0.6035825545171339,
+          "macro avg": {
+            "precision": 0.6041594970977585,
+            "recall": 0.5992981569328875,
+            "f1-score": 0.5967612864773283,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.6040531105226078,
+            "recall": 0.6035825545171339,
+            "f1-score": 0.5988852741304415,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6068    0.4935    0.5443       616\n        TRUE     0.6015    0.7051    0.6492       668\n\n    accuracy                         0.6036      1284\n   macro avg     0.6042    0.5993    0.5968      1284\nweighted avg     0.6041    0.6036    0.5989      1284\n"
+      }
+    },
+    {
+      "name": "linsvc_c0.25_compact_sub",
+      "algorithm": "LinearSVC",
+      "C": 0.25,
+      "class_weight": null,
+      "random_state": 42,
+      "tfidf_config": {
+        "ngram_range": [
+          1,
+          2
+        ],
+        "min_df": 3,
+        "max_df": 0.9,
+        "max_features": 15000,
+        "sublinear_tf": true,
+        "stop_words_mode": "none",
+        "token_pattern": "(?u)\\b[a-zA-Z0-9][a-zA-Z0-9'-]*\\b"
+      },
+      "vocab_size": 15000,
+      "validation_metrics": {
+        "n_samples": 1284,
+        "accuracy": 0.6098130841121495,
+        "precision": 0.605830164765526,
+        "recall": 0.7155688622754491,
+        "f1_positive": 0.6561427590940289,
+        "macro_f1": 0.6025988322922889,
+        "weighted_f1": 0.6047672779260043,
+        "roc_auc": 0.6592051287036316,
+        "score_source": "decision_function",
+        "per_class": {
+          "FALSE": {
+            "precision": 0.6161616161616161,
+            "recall": 0.49512987012987014,
+            "f1": 0.549054905490549,
+            "support": 616
+          },
+          "TRUE": {
+            "precision": 0.605830164765526,
+            "recall": 0.7155688622754491,
+            "f1": 0.6561427590940289,
+            "support": 668
+          }
+        },
+        "confusion_matrix": [
+          [
+            305,
+            311
+          ],
+          [
+            190,
+            478
+          ]
+        ],
+        "classification_report": {
+          "FALSE": {
+            "precision": 0.6161616161616161,
+            "recall": 0.49512987012987014,
+            "f1-score": 0.549054905490549,
+            "support": 616.0
+          },
+          "TRUE": {
+            "precision": 0.605830164765526,
+            "recall": 0.7155688622754491,
+            "f1-score": 0.6561427590940289,
+            "support": 668.0
+          },
+          "accuracy": 0.6098130841121495,
+          "macro avg": {
+            "precision": 0.6109958904635711,
+            "recall": 0.6053493662026597,
+            "f1-score": 0.6025988322922889,
+            "support": 1284.0
+          },
+          "weighted avg": {
+            "precision": 0.610786686619102,
+            "recall": 0.6098130841121495,
+            "f1-score": 0.6047672779260043,
+            "support": 1284.0
+          }
+        },
+        "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.6162    0.4951    0.5491       616\n        TRUE     0.6058    0.7156    0.6561       668\n\n    accuracy                         0.6098      1284\n   macro avg     0.6110    0.6053    0.6026      1284\nweighted avg     0.6108    0.6098    0.6048      1284\n"
+      }
+    }
+  ],
+  "test_evaluation": {
+    "n_samples": 1283,
+    "accuracy": 0.6375681995323461,
+    "precision": 0.6882183908045977,
+    "recall": 0.6588720770288858,
+    "f1_positive": 0.6732255797610681,
+    "macro_f1": 0.6332007163897204,
+    "weighted_f1": 0.6385352850853561,
+    "roc_auc": 0.6780847673992855,
+    "score_source": "predict_proba",
+    "per_class": {
+      "FALSE": {
+        "precision": 0.5775127768313458,
+        "recall": 0.6097122302158273,
+        "f1": 0.5931758530183727,
+        "support": 556
+      },
+      "TRUE": {
+        "precision": 0.6882183908045977,
+        "recall": 0.6588720770288858,
+        "f1": 0.6732255797610681,
+        "support": 727
+      }
+    },
+    "confusion_matrix": [
+      [
+        339,
+        217
+      ],
+      [
+        248,
+        479
+      ]
+    ],
+    "classification_report": {
+      "FALSE": {
+        "precision": 0.5775127768313458,
+        "recall": 0.6097122302158273,
+        "f1-score": 0.5931758530183727,
+        "support": 556.0
+      },
+      "TRUE": {
+        "precision": 0.6882183908045977,
+        "recall": 0.6588720770288858,
+        "f1-score": 0.6732255797610681,
+        "support": 727.0
+      },
+      "accuracy": 0.6375681995323461,
+      "macro avg": {
+        "precision": 0.6328655838179718,
+        "recall": 0.6342921536223566,
+        "f1-score": 0.6332007163897204,
+        "support": 1283.0
+      },
+      "weighted avg": {
+        "precision": 0.6402430818652929,
+        "recall": 0.6375681995323461,
+        "f1-score": 0.6385352850853561,
+        "support": 1283.0
+      }
+    },
+    "classification_report_text": "              precision    recall  f1-score   support\n\n       FALSE     0.5775    0.6097    0.5932       556\n        TRUE     0.6882    0.6589    0.6732       727\n\n    accuracy                         0.6376      1283\n   macro avg     0.6329    0.6343    0.6332      1283\nweighted avg     0.6402    0.6376    0.6385      1283\n"
+  },
+  "visualizations": [
+    "images/phase1/class_distribution.png",
+    "images/phase1/validation_model_comparison.png",
+    "images/phase1/test_confusion_matrix.png",
+    "images/phase1/test_prf_comparison.png",
+    "images/phase1/test_roc_curve.png"
+  ],
+  "model_version": "1.0.0-logreg-c0.5-balanced",
+  "model_artifact_sha256": "A733048A109679D3F615A8C4BF317C5FE41B4D64D2AEA2CA2DDEB41DDF6D60A0",
+  "binary_label_mapping": {
+    "TRUE": [
+      "true",
+      "mostly-true",
+      "half-true"
+    ],
+    "FALSE": [
+      "barely-true",
+      "false",
+      "pants-fire"
+    ]
+  },
+  "training_methodology": {
+    "pipeline_steps": [
+      "TextPreprocessor",
+      "TfidfVectorizer",
+      "LogisticRegression"
+    ],
+    "feature_scope": "statement_text_only_no_metadata",
+    "leakage_controls": [
+      "Parsed source LIAR TSVs with csv.QUOTE_NONE",
+      "Removed cross-split overlapping statements from train_clean.csv",
+      "Removed conflicting-label statements and duplicate rows from train_clean.csv",
+      "Fitted TF-IDF strictly on train_clean.csv inside sklearn Pipeline",
+      "Selected hyperparameters strictly on validation_clean.csv",
+      "Evaluated frozen model once on test_clean.csv without retraining"
+    ]
+  },
+  "known_limitations": [
+    "Trained exclusively on short political statements from the 2007-2016 PolitiFact LIAR corpus.",
+    "Collapsing 6 truthfulness classes into binary TRUE/FALSE creates boundary ambiguity on half-true and barely-true claims.",
+    "Statistical n-gram correlations (e.g., entity mentions or numerical phrasing) do not establish factual truth.",
+    "Text-only baseline does not retrieve or cross-check external evidence."
+  ],
+  "readiness_status": {
+    "production_validated": false,
+    "recommended_default_abstention_threshold": 0.55,
+    "status": "research_baseline_integration_ready",
+    "note": "Not production-validated; intended for integration behind explicit abstention and factual-disclaimer guardrails."
+  }
+}

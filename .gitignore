@@ -1,0 +1,78 @@
+# Python virtual environments
+.venv/
+venv/
+ENV/
+
+# Byte-compiled / optimized / Python caches
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# Environment variables, credentials & local secrets
+.env
+.env.*
+backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
+!.env.example
+!.env.production.example
+!backend/.env.example
+!frontend/.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*credentials*.json
+*client_secret*.json
+secrets/
+
+# Database backups & local database files
+*.sql
+*.sql.gz
+*.dump
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+
+# Docker local override secrets
+docker-compose.override.yml
+
+# Testing & coverage artifacts
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Logs & generated temporary files
+*.tmp
+*.temp
+*.bak
+*.swp
+*.log
+logs/
+tmp/
+
+# Model training temporary files
+*.partial
+*.ckpt
+*.tmp_model
+
+# Frontend dependencies, caches & build outputs
+node_modules/
+**/node_modules/
+frontend/dist/
+frontend/.vite/
+dist/
+build/
+coverage/
+.eslintcache

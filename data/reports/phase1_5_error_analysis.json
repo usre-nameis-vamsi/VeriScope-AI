@@ -1,0 +1,987 @@
+{
+  "model_evaluated": {
+    "name": "logreg_c0.5_balanced_sub",
+    "algorithm": "LogisticRegression",
+    "hyperparameters": {
+      "C": 0.5,
+      "class_weight": "balanced",
+      "random_state": 42
+    },
+    "vocab_size": 25000,
+    "selection_criterion": "Maximum validation Macro F1-score (tie-break: accuracy, ROC-AUC)"
+  },
+  "evaluation_split": "data/processed/validation_clean.csv (1,284 samples)",
+  "test_set_untouched_note": "Held-out test_clean.csv was NOT re-evaluated or used for any exploratory or abstention threshold experiments in Phase 1.5.",
+  "error_analysis": {
+    "total_validation_samples": 1284,
+    "overall_accuracy": 0.6230529595015576,
+    "outcome_summary": {
+      "TN": {
+        "count": 375,
+        "share": 0.29205607476635514,
+        "mean_confidence": 0.6055720302045963,
+        "median_confidence": 0.596688603251375,
+        "mean_word_count": 16.861333333333334,
+        "median_word_count": 16.0
+      },
+      "FP": {
+        "count": 241,
+        "share": 0.18769470404984423,
+        "mean_confidence": 0.580523891783428,
+        "median_confidence": 0.5652711833033913,
+        "mean_word_count": 17.817427385892117,
+        "median_word_count": 16.0
+      },
+      "FN": {
+        "count": 243,
+        "share": 0.18925233644859812,
+        "mean_confidence": 0.5749757634546426,
+        "median_confidence": 0.561846011794301,
+        "mean_word_count": 18.275720164609055,
+        "median_word_count": 17.0
+      },
+      "TP": {
+        "count": 425,
+        "share": 0.3309968847352025,
+        "mean_confidence": 0.6063127012719363,
+        "median_confidence": 0.5891027243480362,
+        "mean_word_count": 18.72705882352941,
+        "median_word_count": 17.0
+      }
+    },
+    "top_confident_false_positives": [
+      {
+        "id": "8081.json",
+        "original_label": "false",
+        "actual_binary": "FALSE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.7636,
+        "prob_true": 0.7636,
+        "word_count": 13,
+        "statement": "Rhode Island has the highest percentage of lawyers per capita in the country."
+      },
+      {
+        "id": "6890.json",
+        "original_label": "barely-true",
+        "actual_binary": "FALSE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.7593,
+        "prob_true": 0.7593,
+        "word_count": 15,
+        "statement": "Newgard owed more than $13,000 for unpaid taxes on his $1 million Milwaukie apartment complex."
+      },
+      {
+        "id": "3761.json",
+        "original_label": "false",
+        "actual_binary": "FALSE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.7558,
+        "prob_true": 0.7558,
+        "word_count": 25,
+        "statement": "In the first year of the Obama administration, more jobs were created in the private sector than in the eight years of the Bush administration."
+      },
+      {
+        "id": "8483.json",
+        "original_label": "false",
+        "actual_binary": "FALSE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.7538,
+        "prob_true": 0.7538,
+        "word_count": 17,
+        "statement": "West Linn has one of the highest per capita rates of home-based businesses in the United States."
+      },
+      {
+        "id": "2783.json",
+        "original_label": "false",
+        "actual_binary": "FALSE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.7295,
+        "prob_true": 0.7295,
+        "word_count": 16,
+        "statement": "The average federal employee makes $120,000 a year. The average private employee makes $60,000 a year."
+      },
+      {
+        "id": "50.json",
+        "original_label": "barely-true",
+        "actual_binary": "FALSE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.7209,
+        "prob_true": 0.7209,
+        "word_count": 34,
+        "statement": "In countries that allow gay marriage, the rates of heterosexual marriage \"have plummeted to where you have counties now in northern Europe where 80 percent of the first-born children are born out of wedlock.\""
+      },
+      {
+        "id": "11447.json",
+        "original_label": "false",
+        "actual_binary": "FALSE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.7204,
+        "prob_true": 0.7204,
+        "word_count": 10,
+        "statement": "We have the highest tax rate anywhere in the world."
+      },
+      {
+        "id": "6731.json",
+        "original_label": "false",
+        "actual_binary": "FALSE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.7192,
+        "prob_true": 0.7192,
+        "word_count": 25,
+        "statement": "The president went on a stimulus-fueled spending binge that stuck every American man, woman and child with a $50,000 share of this $16 trillion debt."
+      }
+    ],
+    "top_confident_false_negatives": [
+      {
+        "id": "4842.json",
+        "original_label": "half-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.8018,
+        "prob_true": 0.1982,
+        "word_count": 12,
+        "statement": "Says Wisconsin Gov. Scott Walker slashed pensions and benefits for public employees."
+      },
+      {
+        "id": "9791.json",
+        "original_label": "half-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.7919,
+        "prob_true": 0.2081,
+        "word_count": 15,
+        "statement": "Says Rep. Tom Reed, R-N.Y., voted to raise the Social Security retirement age on us."
+      },
+      {
+        "id": "7792.json",
+        "original_label": "half-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.7735,
+        "prob_true": 0.2265,
+        "word_count": 6,
+        "statement": "Ken Lanci is a lifelong Clevelander"
+      },
+      {
+        "id": "6652.json",
+        "original_label": "true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.722,
+        "prob_true": 0.278,
+        "word_count": 24,
+        "statement": "The Obama administration is allowing state waivers from welfare work requirements only if they had a credible plan to increase employment by 20 percent."
+      },
+      {
+        "id": "1537.json",
+        "original_label": "mostly-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.7203,
+        "prob_true": 0.2797,
+        "word_count": 22,
+        "statement": "U.S. Rep. Alan Grayson \"compared a former vice president to a vampire ... and compared America's health care system to the Holocaust.\""
+      },
+      {
+        "id": "1323.json",
+        "original_label": "half-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.7179,
+        "prob_true": 0.2821,
+        "word_count": 17,
+        "statement": "A cap-and-trade plan promoted by Barack Obama would hit hardest those already struggling to make ends meet."
+      },
+      {
+        "id": "5997.json",
+        "original_label": "mostly-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.7168,
+        "prob_true": 0.2832,
+        "word_count": 34,
+        "statement": "Access for 12,000 women to use Planned Parenthood -- not for the right to choose, but for basic health care -- was taken away by Wisconsin Gov. Scott Walker and Lt. Gov. Rebecca Kleefisch."
+      },
+      {
+        "id": "7828.json",
+        "original_label": "mostly-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.708,
+        "prob_true": 0.292,
+        "word_count": 26,
+        "statement": "Says the inspector general for the IRS said there was no political motivation and no outside influence for targeting of tax-exempt applications from tea party groups"
+      }
+    ],
+    "top_confident_correct": [
+      {
+        "id": "6617.json",
+        "original_label": "pants-fire",
+        "actual_binary": "FALSE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.8807,
+        "prob_true": 0.1193,
+        "word_count": 6,
+        "statement": "Says Barack Obama is a Muslim."
+      },
+      {
+        "id": "5843.json",
+        "original_label": "mostly-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.8293,
+        "prob_true": 0.8293,
+        "word_count": 24,
+        "statement": "Since 2009, the Ohio Republican Party has made more contacts with voters nearly 6.6 million than any other GOP state organization in the nation."
+      },
+      {
+        "id": "6243.json",
+        "original_label": "barely-true",
+        "actual_binary": "FALSE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.8178,
+        "prob_true": 0.1822,
+        "word_count": 11,
+        "statement": "Bill Nelson was the deciding vote on the health care law."
+      },
+      {
+        "id": "12752.json",
+        "original_label": "mostly-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.8158,
+        "prob_true": 0.8158,
+        "word_count": 11,
+        "statement": "Household incomes are down more than $4,000 since the year 2000."
+      },
+      {
+        "id": "5672.json",
+        "original_label": "mostly-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.812,
+        "prob_true": 0.812,
+        "word_count": 29,
+        "statement": "In the past 10 years, our (Austin) water rates have increased by 100 percent and we now have the highest water cost of the top 10 cities in Texas."
+      },
+      {
+        "id": "3419.json",
+        "original_label": "half-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.8102,
+        "prob_true": 0.8102,
+        "word_count": 20,
+        "statement": "For the first time in more than a decade, imports accounted for less than half of (the oil) we consumed."
+      },
+      {
+        "id": "12370.json",
+        "original_label": "mostly-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.8101,
+        "prob_true": 0.8101,
+        "word_count": 19,
+        "statement": "University of Texas undergraduate student debt is less than $21,000 probably one of the lowest debts across the nation."
+      },
+      {
+        "id": "8895.json",
+        "original_label": "mostly-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.8061,
+        "prob_true": 0.8061,
+        "word_count": 13,
+        "statement": "Americans work way more than an average of industrialized countries around the world."
+      }
+    ],
+    "lowest_confidence_examples": [
+      {
+        "id": "306.json",
+        "original_label": "barely-true",
+        "actual_binary": "FALSE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.5001,
+        "prob_true": 0.4999,
+        "word_count": 26,
+        "statement": "\"I was fighting against those (Republican) ideas when you were practicing law and representing your contributor, Rezko, in his slum landlord business in inner city Chicago.\""
+      },
+      {
+        "id": "10722.json",
+        "original_label": "half-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.5003,
+        "prob_true": 0.4997,
+        "word_count": 21,
+        "statement": "Says Rand Paul denied that he put forward a bill ... to zero out foreign aid and specifically spoke about Israel."
+      },
+      {
+        "id": "7702.json",
+        "original_label": "half-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.5005,
+        "prob_true": 0.4995,
+        "word_count": 51,
+        "statement": "If anyone should know irresponsible it should be Senator Buono. Shes the one, her budget left us with a $2 billion budget deficit in fiscal 10 that I had to fix. Her mistakes. And for fiscal year 2011 an $11 billion budget deficit. Her mistakes, along with her partner Jon Corzine."
+      },
+      {
+        "id": "8087.json",
+        "original_label": "half-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.5006,
+        "prob_true": 0.4994,
+        "word_count": 19,
+        "statement": "A provision of the Senate immigration bill would require you to have government permission to get a second job."
+      },
+      {
+        "id": "3597.json",
+        "original_label": "barely-true",
+        "actual_binary": "FALSE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.5008,
+        "prob_true": 0.4992,
+        "word_count": 11,
+        "statement": "Full marriage equality [would provide same-sex couples] with about 1,700 rights."
+      },
+      {
+        "id": "11330.json",
+        "original_label": "mostly-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.5011,
+        "prob_true": 0.5011,
+        "word_count": 18,
+        "statement": "When Carly Fiorina says Hewlett-Packard revenues went up, thats because she bought Compaq. It was a terrible deal."
+      },
+      {
+        "id": "9585.json",
+        "original_label": "false",
+        "actual_binary": "FALSE",
+        "predicted_binary": "TRUE",
+        "confidence": 0.5013,
+        "prob_true": 0.5013,
+        "word_count": 14,
+        "statement": "The U.S. Supreme Court is five guys who start determining what contraceptions are legal."
+      },
+      {
+        "id": "9640.json",
+        "original_label": "mostly-true",
+        "actual_binary": "TRUE",
+        "predicted_binary": "FALSE",
+        "confidence": 0.5015,
+        "prob_true": 0.4985,
+        "word_count": 10,
+        "statement": "Under Gov. Tom Corbett, Pennsylvania ranks 49th in job creation."
+      }
+    ]
+  },
+  "six_class_breakdown": [
+    {
+      "original_label": "pants-fire",
+      "mapped_binary_label": "FALSE",
+      "count": 116,
+      "correct_count": 86,
+      "error_count": 30,
+      "accuracy": 0.7413793103448276,
+      "error_rate": 0.2586206896551724,
+      "predicted_true_rate": 0.25862068965517243,
+      "mean_prob_true": 0.4273614598177943,
+      "mean_confidence": 0.6083094010747867
+    },
+    {
+      "original_label": "false",
+      "mapped_binary_label": "FALSE",
+      "count": 263,
+      "correct_count": 162,
+      "error_count": 101,
+      "accuracy": 0.6159695817490495,
+      "error_rate": 0.3840304182509505,
+      "predicted_true_rate": 0.3840304182509506,
+      "mean_prob_true": 0.47074357723744514,
+      "mean_confidence": 0.5934818858685225
+    },
+    {
+      "original_label": "barely-true",
+      "mapped_binary_label": "FALSE",
+      "count": 237,
+      "correct_count": 127,
+      "error_count": 110,
+      "accuracy": 0.5358649789029536,
+      "error_rate": 0.4641350210970464,
+      "predicted_true_rate": 0.4641350210970464,
+      "mean_prob_true": 0.4828576221129548,
+      "mean_confidence": 0.5921778174617429
+    },
+    {
+      "original_label": "half-true",
+      "mapped_binary_label": "TRUE",
+      "count": 248,
+      "correct_count": 140,
+      "error_count": 108,
+      "accuracy": 0.5645161290322581,
+      "error_rate": 0.4354838709677419,
+      "predicted_true_rate": 0.5645161290322581,
+      "mean_prob_true": 0.5167411826369227,
+      "mean_confidence": 0.5911897149311689
+    },
+    {
+      "original_label": "mostly-true",
+      "mapped_binary_label": "TRUE",
+      "count": 251,
+      "correct_count": 158,
+      "error_count": 93,
+      "accuracy": 0.6294820717131474,
+      "error_rate": 0.3705179282868526,
+      "predicted_true_rate": 0.6294820717131474,
+      "mean_prob_true": 0.5442030547933475,
+      "mean_confidence": 0.5945371290559931
+    },
+    {
+      "original_label": "true",
+      "mapped_binary_label": "TRUE",
+      "count": 169,
+      "correct_count": 127,
+      "error_count": 42,
+      "accuracy": 0.7514792899408284,
+      "error_rate": 0.24852071005917165,
+      "predicted_true_rate": 0.7514792899408284,
+      "mean_prob_true": 0.5693314051716435,
+      "mean_confidence": 0.6009357388406326
+    }
+  ],
+  "confidence_analysis": {
+    "confidence_summary": {
+      "mean": 0.5953253721235052,
+      "median": 0.5827525888221511,
+      "std": 0.06990657465969986,
+      "min": 0.5001151756804935,
+      "max": 0.8807414226593199,
+      "mean_correct": 0.6059655117091206,
+      "mean_incorrect": 0.5777383645439756,
+      "ece_confidence": 0.03855743850908629
+    },
+    "bins": [
+      {
+        "bin": "0.50-0.55",
+        "count": 404,
+        "share": 0.3146417445482866,
+        "mean_confidence": 0.5246355555102075,
+        "accuracy": 0.5074257425742574,
+        "error_count": 199
+      },
+      {
+        "bin": "0.55-0.60",
+        "count": 370,
+        "share": 0.2881619937694704,
+        "mean_confidence": 0.5746488972834322,
+        "accuracy": 0.5972972972972973,
+        "error_count": 149
+      },
+      {
+        "bin": "0.60-0.65",
+        "count": 240,
+        "share": 0.18691588785046728,
+        "mean_confidence": 0.6245792357014833,
+        "accuracy": 0.7,
+        "error_count": 72
+      },
+      {
+        "bin": "0.65-0.70",
+        "count": 145,
+        "share": 0.11292834890965732,
+        "mean_confidence": 0.6695018313605312,
+        "accuracy": 0.7241379310344828,
+        "error_count": 40
+      },
+      {
+        "bin": "0.70-0.80",
+        "count": 116,
+        "share": 0.09034267912772585,
+        "mean_confidence": 0.7367621874375032,
+        "accuracy": 0.8017241379310345,
+        "error_count": 23
+      },
+      {
+        "bin": "0.80-1.00",
+        "count": 9,
+        "share": 0.007009345794392523,
+        "mean_confidence": 0.8204139474670793,
+        "accuracy": 0.8888888888888888,
+        "error_count": 1
+      }
+    ],
+    "high_confidence_ge_0_70": {
+      "count": 125,
+      "share": 0.09735202492211838,
+      "accuracy": 0.808,
+      "incorrect_count": 24
+    },
+    "low_confidence_lt_0_55": {
+      "count": 404,
+      "share": 0.3146417445482866,
+      "accuracy": 0.5074257425742574
+    }
+  },
+  "abstention_policy_validation": [
+    {
+      "confidence_threshold": 0.5,
+      "covered_count": 1284,
+      "abstained_count": 0,
+      "coverage": 1.0,
+      "abstention_rate": 0.0,
+      "covered_accuracy": 0.6230529595015576,
+      "covered_macro_f1": 0.6224804939507556,
+      "abstained_accuracy": null
+    },
+    {
+      "confidence_threshold": 0.52,
+      "covered_count": 1119,
+      "abstained_count": 165,
+      "coverage": 0.8714953271028038,
+      "abstention_rate": 0.12850467289719625,
+      "covered_accuracy": 0.6353887399463807,
+      "covered_macro_f1": 0.6350713627992634,
+      "abstained_accuracy": 0.5393939393939394
+    },
+    {
+      "confidence_threshold": 0.55,
+      "covered_count": 880,
+      "abstained_count": 404,
+      "coverage": 0.6853582554517134,
+      "abstention_rate": 0.3146417445482866,
+      "covered_accuracy": 0.6761363636363636,
+      "covered_macro_f1": 0.6760422385119643,
+      "abstained_accuracy": 0.5074257425742574
+    },
+    {
+      "confidence_threshold": 0.58,
+      "covered_count": 660,
+      "abstained_count": 624,
+      "coverage": 0.514018691588785,
+      "abstention_rate": 0.48598130841121495,
+      "covered_accuracy": 0.6954545454545454,
+      "covered_macro_f1": 0.6953979045690315,
+      "abstained_accuracy": 0.5464743589743589
+    },
+    {
+      "confidence_threshold": 0.6,
+      "covered_count": 510,
+      "abstained_count": 774,
+      "coverage": 0.397196261682243,
+      "abstention_rate": 0.602803738317757,
+      "covered_accuracy": 0.7333333333333333,
+      "covered_macro_f1": 0.7332307692307692,
+      "abstained_accuracy": 0.5503875968992248
+    },
+    {
+      "confidence_threshold": 0.65,
+      "covered_count": 270,
+      "abstained_count": 1014,
+      "coverage": 0.2102803738317757,
+      "abstention_rate": 0.7897196261682243,
+      "covered_accuracy": 0.762962962962963,
+      "covered_macro_f1": 0.7591436217662801,
+      "abstained_accuracy": 0.5857988165680473
+    },
+    {
+      "confidence_threshold": 0.7,
+      "covered_count": 125,
+      "abstained_count": 1159,
+      "coverage": 0.09735202492211838,
+      "abstention_rate": 0.9026479750778816,
+      "covered_accuracy": 0.808,
+      "covered_macro_f1": 0.8024236037934669,
+      "abstained_accuracy": 0.6031061259706644
+    }
+  ],
+  "robustness_analysis": {
+    "validation_length_buckets": [
+      {
+        "bucket": "<= 7 words",
+        "count": 57,
+        "accuracy": 0.7017543859649122,
+        "mean_confidence": 0.6028090786085454,
+        "predicted_true_rate": 0.22807017543859648
+      },
+      {
+        "bucket": "8-15 words",
+        "count": 510,
+        "accuracy": 0.6058823529411764,
+        "mean_confidence": 0.5969290566739202,
+        "predicted_true_rate": 0.5372549019607843
+      },
+      {
+        "bucket": "16-25 words",
+        "count": 511,
+        "accuracy": 0.62426614481409,
+        "mean_confidence": 0.5937460409384695,
+        "predicted_true_rate": 0.5166340508806262
+      },
+      {
+        "bucket": "> 25 words",
+        "count": 206,
+        "accuracy": 0.6407766990291263,
+        "mean_confidence": 0.5932020121487208,
+        "predicted_true_rate": 0.558252427184466
+      }
+    ],
+    "empty_and_missing_probes": [
+      {
+        "input": "''",
+        "cleaned": "",
+        "predicted_label": "FALSE",
+        "prob_true": 0.4611,
+        "confidence": 0.5389
+      },
+      {
+        "input": "None",
+        "cleaned": "",
+        "predicted_label": "FALSE",
+        "prob_true": 0.4611,
+        "confidence": 0.5389
+      },
+      {
+        "input": "nan",
+        "cleaned": "",
+        "predicted_label": "FALSE",
+        "prob_true": 0.4611,
+        "confidence": 0.5389
+      },
+      {
+        "input": "'   \\t\\n  '",
+        "cleaned": "",
+        "predicted_label": "FALSE",
+        "prob_true": 0.4611,
+        "confidence": 0.5389
+      }
+    ],
+    "invariance_checks_25_validation_samples": {
+      "unicode_max_prob_diff": 0.0,
+      "whitespace_max_prob_diff": 0.0,
+      "punctuation_max_prob_diff": 0.0,
+      "punctuation_label_flips": 0
+    },
+    "negation_pair_probes": [
+      {
+        "affirmative": {
+          "input": "'Unemployment fell in every state last year.'",
+          "cleaned": "unemployment fell in every state last year.",
+          "predicted_label": "TRUE",
+          "prob_true": 0.608,
+          "confidence": 0.608
+        },
+        "negated": {
+          "input": "'Unemployment did not fall in every state last year.'",
+          "cleaned": "unemployment did not fall in every state last year.",
+          "predicted_label": "TRUE",
+          "prob_true": 0.555,
+          "confidence": 0.555
+        },
+        "prob_true_delta": -0.053,
+        "label_changed": false
+      },
+      {
+        "affirmative": {
+          "input": "'The state budget increased school funding by 10 percent.'",
+          "cleaned": "the state budget increased school funding by 10 percent.",
+          "predicted_label": "TRUE",
+          "prob_true": 0.6306,
+          "confidence": 0.6306
+        },
+        "negated": {
+          "input": "'The state budget never increased school funding by 10 percent.'",
+          "cleaned": "the state budget never increased school funding by 10 percent.",
+          "predicted_label": "TRUE",
+          "prob_true": 0.6183,
+          "confidence": 0.6183
+        },
+        "prob_true_delta": -0.0123,
+        "label_changed": false
+      },
+      {
+        "affirmative": {
+          "input": "'Federal spending dropped after the reform passed.'",
+          "cleaned": "federal spending dropped after the reform passed.",
+          "predicted_label": "FALSE",
+          "prob_true": 0.4889,
+          "confidence": 0.5111
+        },
+        "negated": {
+          "input": "'Federal spending did not drop after the reform passed.'",
+          "cleaned": "federal spending did not drop after the reform passed.",
+          "predicted_label": "FALSE",
+          "prob_true": 0.4233,
+          "confidence": 0.5767
+        },
+        "prob_true_delta": -0.0656,
+        "label_changed": false
+      },
+      {
+        "affirmative": {
+          "input": "'The senator voted for the tax cut bill.'",
+          "cleaned": "the senator voted for the tax cut bill.",
+          "predicted_label": "FALSE",
+          "prob_true": 0.4913,
+          "confidence": 0.5087
+        },
+        "negated": {
+          "input": "'The senator did not vote for the tax cut bill.'",
+          "cleaned": "the senator did not vote for the tax cut bill.",
+          "predicted_label": "FALSE",
+          "prob_true": 0.4254,
+          "confidence": 0.5746
+        },
+        "prob_true_delta": -0.0659,
+        "label_changed": false
+      }
+    ],
+    "very_short_claim_probes": [
+      {
+        "input": "'On abortion'",
+        "cleaned": "on abortion",
+        "predicted_label": "FALSE",
+        "prob_true": 0.4808,
+        "confidence": 0.5192
+      },
+      {
+        "input": "'On health care.'",
+        "cleaned": "on health care.",
+        "predicted_label": "FALSE",
+        "prob_true": 0.3527,
+        "confidence": 0.6473
+      },
+      {
+        "input": "'True.'",
+        "cleaned": "true.",
+        "predicted_label": "FALSE",
+        "prob_true": 0.4603,
+        "confidence": 0.5397
+      },
+      {
+        "input": "'Jobs increased.'",
+        "cleaned": "jobs increased.",
+        "predicted_label": "TRUE",
+        "prob_true": 0.5081,
+        "confidence": 0.5081
+      }
+    ]
+  },
+  "explainability_lexical_features": {
+    "intercept": -0.1558,
+    "total_features": 25000,
+    "top_positive_true_features": [
+      {
+        "term": "than",
+        "coefficient": 2.023,
+        "train_doc_freq": 1050
+      },
+      {
+        "term": "percent",
+        "coefficient": 1.7335,
+        "train_doc_freq": 984
+      },
+      {
+        "term": "since",
+        "coefficient": 1.6515,
+        "train_doc_freq": 341
+      },
+      {
+        "term": "more",
+        "coefficient": 1.6263,
+        "train_doc_freq": 874
+      },
+      {
+        "term": "of",
+        "coefficient": 1.4376,
+        "train_doc_freq": 3758
+      },
+      {
+        "term": "day",
+        "coefficient": 1.2809,
+        "train_doc_freq": 148
+      },
+      {
+        "term": "georgia",
+        "coefficient": 1.2276,
+        "train_doc_freq": 137
+      },
+      {
+        "term": "and",
+        "coefficient": 1.2044,
+        "train_doc_freq": 2423
+      },
+      {
+        "term": "average",
+        "coefficient": 1.1949,
+        "train_doc_freq": 191
+      },
+      {
+        "term": "countries",
+        "coefficient": 1.1785,
+        "train_doc_freq": 76
+      },
+      {
+        "term": "debt",
+        "coefficient": 1.1172,
+        "train_doc_freq": 183
+      },
+      {
+        "term": "more than",
+        "coefficient": 1.1076,
+        "train_doc_freq": 336
+      },
+      {
+        "term": "he",
+        "coefficient": 1.0857,
+        "train_doc_freq": 508
+      },
+      {
+        "term": "times",
+        "coefficient": 1.0698,
+        "train_doc_freq": 172
+      },
+      {
+        "term": "still",
+        "coefficient": 1.0271,
+        "train_doc_freq": 99
+      },
+      {
+        "term": "million",
+        "coefficient": 1.0223,
+        "train_doc_freq": 457
+      },
+      {
+        "term": "in",
+        "coefficient": 0.9784,
+        "train_doc_freq": 4026
+      },
+      {
+        "term": "cut",
+        "coefficient": 0.9752,
+        "train_doc_freq": 246
+      },
+      {
+        "term": "three",
+        "coefficient": 0.9741,
+        "train_doc_freq": 166
+      },
+      {
+        "term": "percent of",
+        "coefficient": 0.9591,
+        "train_doc_freq": 527
+      }
+    ],
+    "top_negative_false_features": [
+      {
+        "term": "obama",
+        "coefficient": -1.3617,
+        "train_doc_freq": 695
+      },
+      {
+        "term": "obamacare",
+        "coefficient": -1.3449,
+        "train_doc_freq": 206
+      },
+      {
+        "term": "wisconsin",
+        "coefficient": -1.3169,
+        "train_doc_freq": 253
+      },
+      {
+        "term": "will",
+        "coefficient": -1.0346,
+        "train_doc_freq": 449
+      },
+      {
+        "term": "to",
+        "coefficient": -0.965,
+        "train_doc_freq": 3519
+      },
+      {
+        "term": "rep",
+        "coefficient": -0.949,
+        "train_doc_freq": 105
+      },
+      {
+        "term": "president",
+        "coefficient": -0.9148,
+        "train_doc_freq": 548
+      },
+      {
+        "term": "says",
+        "coefficient": -0.898,
+        "train_doc_freq": 2349
+      },
+      {
+        "term": "government",
+        "coefficient": -0.8853,
+        "train_doc_freq": 316
+      },
+      {
+        "term": "walker",
+        "coefficient": -0.8848,
+        "train_doc_freq": 105
+      },
+      {
+        "term": "obamas",
+        "coefficient": -0.8734,
+        "train_doc_freq": 124
+      },
+      {
+        "term": "scott walker",
+        "coefficient": -0.8576,
+        "train_doc_freq": 95
+      },
+      {
+        "term": "be",
+        "coefficient": -0.8326,
+        "train_doc_freq": 489
+      },
+      {
+        "term": "your",
+        "coefficient": -0.8233,
+        "train_doc_freq": 130
+      },
+      {
+        "term": "is a",
+        "coefficient": -0.818,
+        "train_doc_freq": 157
+      },
+      {
+        "term": "care",
+        "coefficient": -0.8122,
+        "train_doc_freq": 458
+      },
+      {
+        "term": "has been",
+        "coefficient": -0.7918,
+        "train_doc_freq": 143
+      },
+      {
+        "term": "scott",
+        "coefficient": -0.7578,
+        "train_doc_freq": 200
+      },
+      {
+        "term": "medicare",
+        "coefficient": -0.6837,
+        "train_doc_freq": 174
+      },
+      {
+        "term": "illegal",
+        "coefficient": -0.6751,
+        "train_doc_freq": 164
+      }
+    ]
+  },
+  "visualizations": [
+    "images/phase1_5/fp_fn_outcome_analysis.png",
+    "images/phase1_5/confidence_distribution.png",
+    "images/phase1_5/six_label_error_comparison.png",
+    "images/phase1_5/feature_importance.png",
+    "images/phase1_5/uncertainty_abstention_analysis.png"
+  ]
+}

@@ -1,0 +1,98 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: veriscope_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-veriscope_db}
+      POSTGRES_USER: ${POSTGRES_USER:-veriscope_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - veriscope_net
+    # PostgreSQL stays strictly internal to `veriscope_net` by default (never publicly exposed).
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-veriscope_user} -d $${POSTGRES_DB:-veriscope_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: veriscope_backend
+    restart: unless-stopped
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      VERISCOPE_ENV: ${VERISCOPE_ENV:-${ENVIRONMENT:-production}}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      VERISCOPE_LOG_LEVEL: ${VERISCOPE_LOG_LEVEL:-${LOG_LEVEL:-INFO}}
+      VERISCOPE_ENABLE_DOCS: ${VERISCOPE_ENABLE_DOCS:-false}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set in .env}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
+      DB_POOL_RECYCLE: ${DB_POOL_RECYCLE:-1800}
+      DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set in .env}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+      JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-${ACCESS_TOKEN_EXPIRE_MINUTES:-60}}
+      EVIDENCE_SEARCH_PROVIDER: ${EVIDENCE_SEARCH_PROVIDER:-auto}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      SERPER_API_KEY: ${SERPER_API_KEY:-}
+      EVIDENCE_REQUEST_TIMEOUT_SECONDS: ${EVIDENCE_REQUEST_TIMEOUT_SECONDS:-8.0}
+      EVIDENCE_MAX_RESULTS_PER_CLAIM: ${EVIDENCE_MAX_RESULTS_PER_CLAIM:-5}
+      EVIDENCE_MAX_CLAIMS: ${EVIDENCE_MAX_CLAIMS:-5}
+      EVIDENCE_MAX_INPUT_LENGTH: ${EVIDENCE_MAX_INPUT_LENGTH:-10000}
+      EVIDENCE_RATE_LIMIT_PER_MINUTE: ${EVIDENCE_RATE_LIMIT_PER_MINUTE:-30}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+      VERISCOPE_CORS_ORIGINS: ${VERISCOPE_CORS_ORIGINS:-${CORS_ALLOWED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    networks:
+      - veriscope_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; resp = urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=4); sys.exit(0 if resp.status == 200 else 1)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/}
+    container_name: veriscope_frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    networks:
+      - veriscope_net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/nginx-health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  postgres_data:
+
+networks:
+  veriscope_net:
+    driver: bridge

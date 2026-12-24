@@ -1,0 +1,10 @@
+# Development, evaluation, notebook, and testing dependencies
+-r requirements-runtime.txt
+ipykernel==7.4.0
+jupyter==1.1.1
+matplotlib==3.11.2
+nltk==3.10.4
+plotly==7.2.0
+pytest==9.2.0
+regex==2026.12.10
+seaborn==0.13.2

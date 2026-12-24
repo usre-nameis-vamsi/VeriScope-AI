@@ -1,0 +1,19 @@
+# Compose override for connecting the containerized backend to an EXISTING external
+# PostgreSQL instance (e.g., local Windows `veriscope_db` via pgAdmin 4) without
+# spinning up a second Postgres container or overwriting existing tables/records.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.external-db.yml up -d --build
+#
+# Ensure your `.env` uses `host.docker.internal` instead of `localhost`:
+#   DATABASE_URL=postgresql+psycopg://USERNAME:PASSWORD@host.docker.internal:5432/veriscope_db
+
+services:
+  postgres:
+    profiles:
+      - disabled
+
+  backend:
+    depends_on: !reset []
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
