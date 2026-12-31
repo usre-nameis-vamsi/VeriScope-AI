@@ -124,6 +124,6 @@ uri-template==1.3.0
 urllib3==2.8.1
 uvicorn==0.58.0
 wcwidth==0.9.6
-webcolors==25.10.0
+webcolors==26.12.1
 websocket-client==1.9.2
 widgetsnbextension==4.0.16
