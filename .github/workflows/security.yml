@@ -22,7 +22,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Verify sensitive env files are not tracked
         run: |
@@ -47,18 +47,20 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
-      - name: Install pip-audit and scan backend requirements
+      - name: Install resolved backend runtime dependencies and scan with pip-audit
         run: |
           python -m pip install --upgrade pip pip-audit
-          pip-audit -r backend/requirements.txt --no-deps --disable-pip
-          pip-audit -r requirements-runtime.txt --no-deps --disable-pip
+          python -m venv /tmp/prod-audit-venv
+          /tmp/prod-audit-venv/bin/pip install --upgrade pip
+          /tmp/prod-audit-venv/bin/pip install -r backend/requirements.txt
+          pip-audit --path /tmp/prod-audit-venv/lib/python3.12/site-packages
 
   npm-dependency-audit:
     name: Frontend Production Dependency Audit
@@ -69,14 +71,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "20"
 
       - name: Run npm audit for production dependencies
         run: |
-          npm audit --omit=dev || true
-          npm audit --omit=dev --audit-level=critical
+          npm audit --omit=dev --audit-level=high
