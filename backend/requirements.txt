@@ -2,7 +2,7 @@
 -r ../requirements-runtime.txt
 fastapi==0.168.3
 httpx2==2.18.1
-starlette==1.10.0
+starlette==1.11.2
 uvicorn==0.58.0
 sqlalchemy==2.1.10
 alembic==1.20.1
