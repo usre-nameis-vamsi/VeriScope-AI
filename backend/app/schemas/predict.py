@@ -16,6 +16,9 @@ class ApiPredictionResponse(PredictionResponse):
 
     analysis_id: str | None = None
     user_id: str | None = None
+    analysis_type: str | None = None
+    batch_id: str | None = None
+    batch_index: int | None = None
     persisted: bool = False
     persistence_error: str | None = None
 
@@ -32,7 +35,7 @@ class PredictRequest(BaseModel):
                     "to win Ohio twice with more than 50 percent of the vote."
                 ),
                 "include_explanation": True,
-                "abstention_threshold": 0.55,
+                "abstention_threshold": 0.60,
                 "top_n_features": 8,
             }
         },
@@ -84,7 +87,7 @@ class BatchPredictRequest(BaseModel):
                     "The new health care law will cut $500 billion from Medicare.",
                 ],
                 "include_explanation": False,
-                "abstention_threshold": 0.55,
+                "abstention_threshold": 0.60,
             }
         },
     )
@@ -130,6 +133,7 @@ class BatchPredictResponse(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    batch_id: str | None = None
     total_requested: int = Field(..., ge=1)
     classified_count: int = Field(..., ge=0)
     abstained_count: int = Field(..., ge=0)

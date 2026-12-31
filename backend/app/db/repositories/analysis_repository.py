@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import func, select
@@ -21,6 +22,10 @@ class AnalysisRepository:
         statement: str,
         prediction_result: PredictionResponse,
         user_id: uuid.UUID | None = None,
+        *,
+        analysis_type: str | None = None,
+        batch_id: uuid.UUID | None = None,
+        batch_index: int | None = None,
     ) -> AnalysisHistory:
         """Persist a classified or abstained prediction record."""
         if prediction_result.status == "invalid_input" or prediction_result.prediction is None:
@@ -36,6 +41,9 @@ class AnalysisRepository:
 
         record = AnalysisHistory(
             user_id=user_id,
+            analysis_type=analysis_type,
+            batch_id=batch_id,
+            batch_index=batch_index,
             statement=statement,
             prediction=prediction_result.prediction,
             true_probability=prediction_result.probabilities.TRUE,
@@ -75,6 +83,10 @@ class AnalysisRepository:
         offset: int = 0,
         prediction: str | None = None,
         user_id: uuid.UUID | None = None,
+        analysis_type: str | None = None,
+        search: str | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
     ) -> tuple[list[AnalysisHistory], int]:
         """Return paginated analysis records (newest first) scoped to owner `user_id`."""
         base_filter = []
@@ -83,6 +95,18 @@ class AnalysisRepository:
         if prediction is not None:
             normalized_pred = prediction.strip().upper()
             base_filter.append(func.upper(func.trim(AnalysisHistory.prediction)) == normalized_pred)
+        if analysis_type is not None and analysis_type.strip():
+            norm_type = analysis_type.strip().lower()
+            if norm_type == "legacy":
+                base_filter.append(AnalysisHistory.analysis_type.is_(None))
+            else:
+                base_filter.append(AnalysisHistory.analysis_type == norm_type)
+        if search is not None and search.strip():
+            base_filter.append(AnalysisHistory.statement.ilike(f"%{search.strip()}%"))
+        if date_from is not None:
+            base_filter.append(AnalysisHistory.created_at >= date_from)
+        if date_to is not None:
+            base_filter.append(AnalysisHistory.created_at <= date_to)
 
         count_stmt = select(func.count()).select_from(AnalysisHistory).where(*base_filter)
         total = int(session.scalar(count_stmt) or 0)

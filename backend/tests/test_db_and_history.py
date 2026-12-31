@@ -366,3 +366,122 @@ def test_repository_feedback_retrieval(isolated_db_url: str) -> None:
     finally:
         session.close()
         manager.dispose()
+
+
+def test_phase85_history_analysis_type_batch_grouping_filters_and_legacy(isolated_db_url: str) -> None:
+    app = create_app(
+        BackendSettings(
+            environment="development",
+            database_url=isolated_db_url,
+            jwt_secret_key="phase85-history-filter-secret-key-32-chars",
+        )
+    )
+    with TestClient(app) as client:
+        headers = _auth_headers(client, "phase85_hist@example.com")
+
+        # 1. Single ML prediction -> analysis_type == 'ml_single'
+        single_res = client.post(
+            "/api/v1/predict",
+            headers=headers,
+            json={"statement": "Federal highway spending increased by 6 percent this quarter."},
+        )
+        assert single_res.status_code == 200
+        single_body = single_res.json()
+        assert single_body["analysis_type"] == "ml_single"
+        assert single_body["batch_id"] is None
+
+        # 2. Batch ML prediction -> analysis_type == 'ml_batch' with shared batch_id and batch_index
+        batch_res = client.post(
+            "/api/v1/predict/batch",
+            headers=headers,
+            json={
+                "statements": [
+                    "Unemployment fell slightly last month.",
+                    "Congress passed an annual appropriations bill.",
+                ],
+                "include_explanation": False,
+            },
+        )
+        assert batch_res.status_code == 200
+        batch_body = batch_res.json()
+        assert batch_body["batch_id"] is not None
+        assert batch_body["results"][0]["result"]["analysis_type"] == "ml_batch"
+        assert batch_body["results"][0]["result"]["batch_id"] == batch_body["batch_id"]
+        assert batch_body["results"][1]["result"]["batch_index"] == 1
+
+        # 3. Insert an authentic legacy record (analysis_type=None) directly into DB
+        manager = app.state.db_manager
+        sess = manager.get_session()
+        try:
+            from backend.app.db.models import User
+            user = sess.scalars(select(User).where(User.email == "phase85_hist@example.com")).one()
+            from src.config import InferenceConfig
+            from src.inference import VeriScopePredictor
+
+            pred = VeriScopePredictor(InferenceConfig()).predict("Legacy unlabeled claim record.")
+            AnalysisRepository.save_analysis(sess, "Legacy unlabeled claim record.", pred, user_id=user.id)
+            sess.commit()
+        finally:
+            sess.close()
+
+        # 4. Verify analysis_type and search filters without fabricating types for legacy NULLs
+        batch_only = client.get("/api/v1/history?analysis_type=ml_batch", headers=headers).json()
+        assert batch_only["total"] == 2
+        assert all(item["batch_id"] == batch_body["batch_id"] for item in batch_only["items"])
+
+        legacy_only = client.get("/api/v1/history?analysis_type=legacy", headers=headers).json()
+        assert legacy_only["total"] == 1
+        assert legacy_only["items"][0]["analysis_type"] is None
+
+        search_res = client.get("/api/v1/history?search=appropriations", headers=headers).json()
+        assert search_res["total"] == 1
+        assert "appropriations" in search_res["items"][0]["statement"].lower()
+
+
+def test_phase851_ml_batch_three_items_grouping_refresh_ownership_and_delete(isolated_db_url: str) -> None:
+    app = create_app(
+        BackendSettings(
+            environment="development",
+            database_url=isolated_db_url,
+            jwt_secret_key="phase851-d14-batch-secret-key-at-least-32-chars",
+        )
+    )
+    with TestClient(app) as client:
+        headers_a = _auth_headers(client, "d14_owner@example.com")
+        headers_b = _auth_headers(client, "d14_other@example.com")
+
+        three_statements = [
+            "The Earth revolves around the Sun.",
+            "India gained independence in 1947.",
+            "The United States has 75 states.",
+        ]
+        batch_res = client.post(
+            "/api/v1/predict/batch",
+            headers=headers_a,
+            json={"statements": three_statements, "include_explanation": False},
+        )
+        assert batch_res.status_code == 200
+        batch_data = batch_res.json()
+        batch_id = batch_data["batch_id"]
+        assert batch_data["total_requested"] == 3
+        assert batch_data["persisted_count"] == 3
+
+        # Re-fetch persisted history (simulating page refresh) and verify order, batch_id, and model_version
+        hist = client.get("/api/v1/history?page=1&page_size=10&analysis_type=ml_batch", headers=headers_a).json()
+        assert hist["total"] == 3
+        ordered = sorted(hist["items"], key=lambda r: r["batch_index"])
+        assert [r["statement"] for r in ordered] == three_statements
+        assert all(r["batch_id"] == batch_id for r in ordered)
+        assert all(r["model_version"] == "1.0.0-logreg-c0.5-balanced" for r in ordered)
+
+        # User B cannot access or delete User A's batch items
+        other_hist = client.get("/api/v1/history", headers=headers_b).json()
+        assert other_hist["total"] == 0
+        target_id = ordered[0]["id"]
+        assert client.get(f"/api/v1/history/{target_id}", headers=headers_b).status_code == 404
+        assert client.delete(f"/api/v1/history/{target_id}", headers=headers_b).status_code == 404
+
+        # Owner deletes one item cleanly and remaining 2 persist
+        assert client.delete(f"/api/v1/history/{target_id}", headers=headers_a).status_code == 200
+        after_del = client.get("/api/v1/history?analysis_type=ml_batch", headers=headers_a).json()
+        assert after_del["total"] == 2

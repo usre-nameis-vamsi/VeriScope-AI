@@ -1408,5 +1408,1525 @@ def test_phase82_claim_aware_retrieval_document_classification_and_coverage() ->
     assert any("no relevant primary source" in lim.lower() for lim in assessed_no_primary.limitations)
 
 
+def test_phase83_conflicting_evidence_and_evidence_strength_ranking() -> None:
+    normalizer = EvidenceNormalizer()
+    analyzer = EvidenceAnalyzer()
+    extractor = HeuristicClaimExtractor()
+    claim = extractor.extract("Federal reserve data confirms inflation cooled below 2 percent in Q4.")[0]
+
+    # Primary official record contradicts while 2 syndicated copies of 1 secondary blog support
+    raw = [
+        RawSearchResult(
+            title="BLS Official Q4 CPI Summary",
+            url="https://www.bls.gov/news.release/cpi-q4.htm",
+            snippet="Official data shows inflation did not fall below 2 percent in Q4; CPI reached 3.1 percent.",
+            published_date="2026-01-15",
+            author="Bureau of Labor Statistics",
+            score=0.90,
+        ),
+        RawSearchResult(
+            title="Daily Market Wrap on Q4 Inflation",
+            url="https://blogone.example.com/q4-cpi",
+            snippet="Economic reports confirmed inflation cooled below 2 percent in Q4 according to early commentary.",
+            published_date="2026-01-16",
+            score=0.80,
+        ),
+        RawSearchResult(
+            title="Daily Market Wrap on Q4 Inflation",
+            url="https://mirrorblog.example.org/repost/q4-cpi",
+            snippet="Economic reports confirmed inflation cooled below 2 percent in Q4 according to early commentary.",
+            published_date="2026-01-16",
+            score=0.75,
+        ),
+    ]
+    norm, stats = normalizer.normalize_results(
+        claim_id=claim.claim_id,
+        raw_results=raw,
+        provider_name="mock",
+        is_mock=False,
+        claim_text=claim.cleaned_claim,
+    )
+    assert stats.syndicated_duplicates_flagged == 1
+    assessed = analyzer.assess_claim(
+        claim,
+        norm,
+        provider_status="ok",
+        provider_name="mock",
+        is_mock=False,
+        reference_year=2026,
+    )
+    # Semantically MIXED_EVIDENCE (not INSUFFICIENT_EVIDENCE), with conflict summary showing real independent counts
+    assert assessed.verdict == "MIXED_EVIDENCE"
+    assert assessed.disagreement_summary is not None
+    assert assessed.disagreement_summary.has_conflict is True
+    assert assessed.disagreement_summary.supporting_independent_publishers == 1
+    assert assessed.disagreement_summary.contradicting_independent_publishers == 1
+    assert assessed.disagreement_summary.primary_contradicting_count == 1
+    assert assessed.disagreement_summary.primary_supporting_count == 0
+    assert "primary-source authority leans toward the contradicting side" in assessed.disagreement_summary.summary.lower()
+    assert assessed.evidence_strength in {"weak", "moderate"}
+
+    # Strong evidence requires >=1 relevant primary + >=2 independent consistent publishers
+    strong_raw = [
+        RawSearchResult(
+            title="NASA Official Orbit Fact Sheet",
+            url="https://www.nasa.gov/earth-orbit-fact-sheet",
+            snippet="Official NASA data confirms Earth completes one orbit around the Sun every 365.25 days.",
+            published_date="2025-05-01",
+            author="NASA Science Team",
+            score=0.95,
+        ),
+        RawSearchResult(
+            title="University Planetary Mechanics Reference",
+            url="https://astro.example.edu/orbit-period",
+            snippet="Published data confirms Earth revolves around the Sun every 365.25 days.",
+            published_date="2025-08-10",
+            author="Dr. H. Lin",
+            score=0.88,
+        ),
+    ]
+    orbit_claim = extractor.extract("Earth revolves around the Sun every 365.25 days.")[0]
+    strong_norm, _ = normalizer.normalize_results(
+        claim_id=orbit_claim.claim_id,
+        raw_results=strong_raw,
+        provider_name="mock",
+        is_mock=False,
+        claim_text=orbit_claim.cleaned_claim,
+    )
+    strong_assessed = analyzer.assess_claim(
+        orbit_claim,
+        strong_norm,
+        provider_status="ok",
+        provider_name="mock",
+        is_mock=False,
+        reference_year=2026,
+    )
+    assert strong_assessed.verdict == "SUPPORTED"
+    assert strong_assessed.evidence_strength == "strong"
 
 
+def test_phase83_claim_specific_temporal_relevance() -> None:
+    normalizer = EvidenceNormalizer()
+    analyzer = EvidenceAnalyzer()
+    extractor = HeuristicClaimExtractor()
+
+    # 1. Historical fixed event: old/contemporary records are NOT flagged outdated
+    hist_claim = extractor.extract("Apollo 11 achieved its lunar landing on July 20, 1969.")[0]
+    hist_raw = [
+        RawSearchResult(
+            title="NASA Apollo 11 Mission Report",
+            url="https://www.nasa.gov/mission/apollo-11/",
+            snippet="Official NASA records confirm the Apollo 11 Moon landing occurred on July 20, 1969.",
+            published_date="1969-07-21",
+            score=0.95,
+        ),
+    ]
+    hist_norm, _ = normalizer.normalize_results(
+        claim_id=hist_claim.claim_id,
+        raw_results=hist_raw,
+        provider_name="mock",
+        is_mock=False,
+        claim_text=hist_claim.cleaned_claim,
+    )
+    hist_assessed = analyzer.assess_claim(
+        hist_claim,
+        hist_norm,
+        provider_status="ok",
+        provider_name="mock",
+        is_mock=False,
+        reference_year=2026,
+    )
+    assert hist_assessed.verdict == "SUPPORTED"
+    assert hist_assessed.temporal_assessment is not None
+    assert hist_assessed.temporal_assessment.is_historical_fixed_event is True
+    assert hist_assessed.temporal_assessment.outdated_evidence_count == 0
+    assert hist_assessed.supporting_evidence[0].temporal_relevance == "historical_appropriate"
+
+    # 2. Time-sensitive current claim with ONLY outdated 2020 snapshot -> downgraded to INSUFFICIENT_EVIDENCE
+    cur_claim = extractor.extract("The current unemployment rate is 3.5 percent today.")[0]
+    stale_raw = [
+        RawSearchResult(
+            title="Archive 2020 Labor Snapshot",
+            url="https://www.bls.gov/archive/2020-jobs",
+            snippet="Official data confirmed the unemployment rate is 3.5 percent in early release.",
+            published_date="2020-02-07",
+            score=0.90,
+        ),
+    ]
+    stale_norm, _ = normalizer.normalize_results(
+        claim_id=cur_claim.claim_id,
+        raw_results=stale_raw,
+        provider_name="mock",
+        is_mock=False,
+        claim_text=cur_claim.cleaned_claim,
+    )
+    stale_assessed = analyzer.assess_claim(
+        cur_claim,
+        stale_norm,
+        provider_status="ok",
+        provider_name="mock",
+        is_mock=False,
+        reference_year=2026,
+    )
+    assert stale_assessed.verdict == "INSUFFICIENT_EVIDENCE"
+    assert stale_assessed.temporal_assessment is not None
+    assert stale_assessed.temporal_assessment.is_time_sensitive is True
+    assert stale_assessed.temporal_assessment.temporal_status == "potentially_outdated_evidence"
+    assert stale_assessed.temporal_assessment.outdated_evidence_count == 1
+    assert stale_assessed.evidence_strength == "insufficient"
+
+
+def test_phase83_conservative_compound_splitting_and_partial_truth() -> None:
+    from backend.app.services.evidence.claim_extractor import split_compound_claim_components
+
+    # Negative controls: NEVER split dates, multi-unit measurements, lists, or conditionals
+    assert len(split_compound_claim_components("If inflation rises above 6 percent, central banks tighten rates.")) == 1
+    assert len(split_compound_claim_components("Earth orbits the Sun once every 365 days, 6 hours and 9 minutes.")) == 1
+    assert len(split_compound_claim_components("NASA, ISRO, and ESA published findings between July 14, 2023 and August 23, 2023.")) == 1
+
+    # Partially true compound claim (Component 1 supported, Component 2 contradicted -> MIXED_EVIDENCE)
+    compound_mixed = "Earth revolves around the Sun every 365.25 days, and the Sun revolves around the Earth every 24 hours."
+    parts = split_compound_claim_components(compound_mixed)
+    assert len(parts) == 2
+
+    normalizer = EvidenceNormalizer()
+    analyzer = EvidenceAnalyzer()
+    extractor = HeuristicClaimExtractor()
+    claim = extractor.extract(compound_mixed)[0]
+    raw = [
+        RawSearchResult(
+            title="NASA Planetary Fact Sheet",
+            url="https://www.nasa.gov/planetary/factsheet",
+            snippet="Earth revolves around the Sun approximately once every 365.25 days.",
+            published_date="2025-02-01",
+            score=0.92,
+        ),
+        RawSearchResult(
+            title="Solar System Mechanics",
+            url="https://astro.example.edu/rotation",
+            snippet="Earth rotates around its own axis once every 24 hours, causing the apparent daily movement of the Sun.",
+            published_date="2025-04-01",
+            score=0.90,
+        ),
+    ]
+    norm, _ = normalizer.normalize_results(
+        claim_id=claim.claim_id,
+        raw_results=raw,
+        provider_name="mock",
+        is_mock=False,
+        claim_text=claim.cleaned_claim,
+    )
+    assessed = analyzer.assess_claim(
+        claim,
+        norm,
+        provider_status="ok",
+        provider_name="mock",
+        is_mock=False,
+        reference_year=2026,
+    )
+    assert assessed.verdict == "MIXED_EVIDENCE"
+    assert len(assessed.component_assessments) == 2
+    assert assessed.component_assessments[0].verdict == "SUPPORTED"
+    assert assessed.component_assessments[1].verdict == "CONTRADICTED"
+
+    # Partially supported + unverified component stays INSUFFICIENT_EVIDENCE (distinct from MIXED_EVIDENCE)
+    compound_unverified = "Earth revolves around the Sun every 365.25 days, and Europa hosts a deep-space radio beacon."
+    claim_unv = extractor.extract(compound_unverified)[0]
+    assessed_unv = analyzer.assess_claim(
+        claim_unv,
+        [norm[0]],
+        provider_status="ok",
+        provider_name="mock",
+        is_mock=False,
+        reference_year=2026,
+    )
+    assert assessed_unv.verdict == "INSUFFICIENT_EVIDENCE"
+    assert len(assessed_unv.component_assessments) == 2
+    assert assessed_unv.component_assessments[0].verdict == "SUPPORTED"
+    assert assessed_unv.component_assessments[1].verdict == "INSUFFICIENT_EVIDENCE"
+
+
+def test_phase83_attribution_aware_shared_origin_and_adversarial_cases() -> None:
+    normalizer = EvidenceNormalizer()
+    extractor = HeuristicClaimExtractor()
+
+    # 1. Plain mention of Reuters / NASA in independent reporting does NOT mark as syndicated
+    c = extractor.extract("ISRO launched Chandrayaan-3 on July 14, 2023.")[0]
+    non_syndicated_raw = [
+        RawSearchResult(
+            title="ISRO Official Launch Overview",
+            url="https://www.isro.gov.in/chandrayaan3-launch",
+            snippet="ISRO confirmed the LVM3-M4 rocket successfully launched Chandrayaan-3 on July 14, 2023.",
+            score=0.95,
+        ),
+        RawSearchResult(
+            title="Independent Aerospace Feature",
+            url="https://thehindu.com/sci-tech/chandrayaan-launch-analysis",
+            snippet="Aerospace engineers noted Reuters and NASA observers congratulated ISRO following the July 14, 2023 launch telemetry milestone.",
+            score=0.85,
+        ),
+    ]
+    norm_plain, stats_plain = normalizer.normalize_results(
+        claim_id=c.claim_id,
+        raw_results=non_syndicated_raw,
+        provider_name="mock",
+        is_mock=False,
+        claim_text=c.cleaned_claim,
+    )
+    assert stats_plain.syndicated_duplicates_flagged == 0
+    assert all(not ev.is_syndicated_duplicate for ev in norm_plain)
+
+    # 2. Explicit wire attribution alongside Reuters original dispatch DOES record shared-origin + reason
+    wire_raw = [
+        RawSearchResult(
+            title="Global Space Milestone Reported",
+            url="https://www.reuters.com/science/chandrayaan-launch-2023",
+            snippet="Reuters reported ISRO launched Chandrayaan-3 cleanly on July 14, 2023.",
+            score=0.92,
+        ),
+        RawSearchResult(
+            title="Local Daily Digest Space Brief",
+            url="https://localpaper.example.com/wire/space-brief",
+            snippet="BENGALURU (Reuters) - Spacecraft telemetry confirmed early orbital insertion after launch.",
+            score=0.80,
+        ),
+    ]
+    norm_wire, stats_wire = normalizer.normalize_results(
+        claim_id=c.claim_id,
+        raw_results=wire_raw,
+        provider_name="mock",
+        is_mock=False,
+        claim_text=c.cleaned_claim,
+    )
+    assert stats_wire.syndicated_duplicates_flagged == 1
+    flagged = [ev for ev in norm_wire if ev.is_syndicated_duplicate]
+    assert len(flagged) == 1
+    assert flagged[0].shared_origin_source is not None
+    assert "Reuters" in flagged[0].shared_origin_source
+    assert flagged[0].shared_origin_reason is not None
+
+    # 3. Adversarial tests:
+    # A. Missing qualifying context (animal-only study presented as human cure) -> NEVER SUPPORTING
+    res_missing_ctx = _classify_single(
+        "CureX is proven to eliminate tumors in humans.",
+        "Laboratory research showed CureX reduced tumors in mice, and has not tested in humans.",
+    )
+    assert res_missing_ctx.classification == "CONTRADICTING"
+
+    res_in_vitro = _classify_single(
+        "Compound Y prevents viral infection.",
+        "Early experiments confirmed Compound Y inhibited viral replication in vitro.",
+    )
+    assert res_in_vitro.classification == "NEUTRAL"
+    assert "missing qualifying context" in res_in_vitro.classification_reason.lower()
+
+    # B. Altered date on matching event -> CONTRADICTING
+    res_altered_date = _classify_single(
+        "India achieved its Chandrayaan-3 lunar soft landing on August 23, 2021.",
+        "ISRO officially confirmed the Chandrayaan-3 lunar soft landing occurred on August 23, 2023.",
+    )
+    assert res_altered_date.classification == "CONTRADICTING"
+
+    # C. Partial / attributed quotation without endorsement -> never SUPPORTING
+    res_partial_quote = _classify_single(
+        "Water boils at 50 degrees Celsius at standard sea level.",
+        "A viral post claims water boils at 50 degrees Celsius at standard sea level, but critics say this contradicts physics.",
+    )
+    assert res_partial_quote.classification != "SUPPORTING"
+
+
+def test_phase831_historical_report_compatibility_and_component_status(
+    tmp_path: Path,
+) -> None:
+    db_file = tmp_path / "phase831_legacy.db"
+    db_url = _migrate_sqlite_db(db_file)
+    settings = BackendSettings(
+        database_url=db_url,
+        jwt_secret_key="phase831-legacy-report-secret-key-at-least-32",
+        jwt_secret_configured=True,
+        evidence_search_provider="mock",
+    )
+    app = create_app(settings)
+    with TestClient(app) as client:
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "full_name": "Legacy Viewer",
+                "email": "legacy@example.com",
+                "password": "LegacyPass123",
+            },
+        )
+        assert reg.status_code == 201
+        headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+        # 1. Single-claim saved report -> history detail marks not_applicable_single_claim
+        single_res = client.post(
+            "/api/v1/fact-check/analyze",
+            headers=headers,
+            json={"text": "Unemployment fell below 5 percent in the fourth quarter."},
+        )
+        assert single_res.status_code == 200
+        single_id = single_res.json()["report_id"]
+        assert single_res.json()["claims"][0]["component_analysis_status"] == "not_applicable_single_claim"
+
+        single_hist = client.get(f"/api/v1/fact-check/history/{single_id}", headers=headers)
+        assert single_hist.status_code == 200
+        assert single_hist.json()["claims"][0]["component_analysis_status"] == "not_applicable_single_claim"
+        assert single_hist.json()["claims"][0]["component_assessments"] == []
+
+        # 2. Compound saved report -> live response has 'evaluated' components, while persisted snapshot marks unavailable_persisted_snapshot
+        comp_res = client.post(
+            "/api/v1/fact-check/analyze",
+            headers=headers,
+            json={
+                "text": "Earth revolves around the Sun every 365.25 days, and the Sun revolves around the Earth every 24 hours."
+            },
+        )
+        assert comp_res.status_code == 200
+        comp_body = comp_res.json()
+        assert comp_body["claims"][0]["component_analysis_status"] == "evaluated"
+        assert len(comp_body["claims"][0]["component_assessments"]) == 2
+        comp_id = comp_body["report_id"]
+
+        comp_hist = client.get(f"/api/v1/fact-check/history/{comp_id}", headers=headers)
+        assert comp_hist.status_code == 200
+        hist_claim = comp_hist.json()["claims"][0]
+        assert hist_claim["component_analysis_status"] == "unavailable_persisted_snapshot"
+        assert hist_claim["component_assessments"] == []
+        assert "saved snapshot" in (hist_claim["component_analysis_note"] or "").lower()
+        assert "rerunning" in (hist_claim["component_analysis_note"] or "").lower()
+
+
+def test_phase84_contextual_historical_beliefs_quotes_and_orbital_polarity() -> None:
+    extractor = HeuristicClaimExtractor()
+    normalizer = EvidenceNormalizer()
+    analyzer = EvidenceAnalyzer()
+
+    # A. Earth revolves around the Sun with historical-belief page + bulleted orbital page -> SUPPORTED
+    earth_claim = extractor.extract("The Earth revolves around the Sun.")[0]
+    raw_earth_sources = [
+        RawSearchResult(
+            title="Chapter 2: Reference Systems - Official Overview",
+            url="https://official-agency.example.gov/reference-systems",
+            snippet="Earth revolves in orbit around the Sun in 365 days, 6 hours, 9 minutes.",
+            published_date="2024-01-10",
+            score=0.92,
+        ),
+        RawSearchResult(
+            title="Facts About Earth",
+            url="https://official-agency.example.gov/earth/facts",
+            snippet="Earth's axis of rotation is tilted 23.4 degrees with respect to the plane of Earth's orbit around the Sun.",
+            published_date="2024-02-01",
+            score=0.89,
+        ),
+        RawSearchResult(
+            title="Planetary Energy Balance Curriculum Notes",
+            url="https://observatory-portal.org/earth-energy",
+            snippet="• Earth revolves around the Sun with its rotational axis tilted at 23.5 degrees to its orbit plane.",
+            published_date="2023-09-12",
+            score=0.85,
+        ),
+        RawSearchResult(
+            title="Solar System Historical Overview",
+            url="https://astronomy-archive.org/solar-system",
+            snippet=(
+                "Ancient observers believed that the Sun and all the other celestial bodies revolved around Earth. "
+                "Astronomers gradually realized that the Earth-centered model did not account for the motions of the planets."
+            ),
+            published_date="2022-05-01",
+            score=0.81,
+        ),
+    ]
+    norm_earth, _ = normalizer.normalize_results(
+        claim_id=earth_claim.claim_id,
+        raw_results=raw_earth_sources,
+        provider_name="tavily",
+        is_mock=False,
+        claim_text=earth_claim.cleaned_claim,
+    )
+    earth_assessed = analyzer.assess_claim(
+        earth_claim, norm_earth, provider_status="ok", provider_name="tavily", is_mock=False
+    )
+    assert earth_assessed.verdict == "SUPPORTED"
+    assert earth_assessed.contradicting_evidence == []
+    assert earth_assessed.supporting_unique_publisher_count >= 2
+    assert any(
+        ev.evidence.normalized_domain == "observatory-portal.org"
+        for ev in earth_assessed.supporting_evidence
+    )
+    assert any(
+        ev.evidence.normalized_domain == "astronomy-archive.org"
+        for ev in earth_assessed.neutral_evidence
+    )
+
+    # C. Explicit concessive correction of historical belief -> never CONTRADICTING
+    concessive_res = _classify_single(
+        "The Earth revolves around the Sun.",
+        "Although ancient observers believed the Sun revolved around Earth, modern astronomy confirms Earth orbits the Sun.",
+    )
+    assert concessive_res.classification != "CONTRADICTING"
+    assert concessive_res.classification == "SUPPORTING"
+
+    # B. Sun revolves around Earth -> CONTRADICTED
+    sun_claim = extractor.extract("The Sun revolves around the Earth.")[0]
+    norm_sun, _ = normalizer.normalize_results(
+        claim_id=sun_claim.claim_id,
+        raw_results=[raw_earth_sources[0], raw_earth_sources[2]],
+        provider_name="tavily",
+        is_mock=False,
+        claim_text=sun_claim.cleaned_claim,
+    )
+    sun_assessed = analyzer.assess_claim(
+        sun_claim, norm_sun, provider_status="ok", provider_name="tavily", is_mock=False
+    )
+    assert sun_assessed.verdict == "CONTRADICTED"
+    assert sun_assessed.contradicting_unique_publisher_count == 2
+
+    # D. Source explicitly endorsing geocentric model as current fact -> CONTRADICTING
+    geo_endorse_res = _classify_single(
+        "The Earth revolves around the Sun.",
+        "Modern observations confirm that the Sun revolves around Earth every year.",
+    )
+    assert geo_endorse_res.classification == "CONTRADICTING"
+
+    # E. Negated scientific claims
+    neg_earth = _classify_single(
+        "The Earth does not revolve around the Sun.",
+        "Earth revolves in orbit around the Sun once every year.",
+    )
+    assert neg_earth.classification == "CONTRADICTING"
+
+    neg_sun = _classify_single(
+        "The Sun does not revolve around Earth.",
+        "Earth orbits the Sun while the Sun stays near the solar system center and does not orbit Earth.",
+    )
+    assert neg_sun.classification == "SUPPORTING"
+
+    # F. Quoted and attributed misconceptions -> NEUTRAL
+    quoted_res = _classify_single(
+        "The Earth revolves around the Sun.",
+        'A viral rumor claimed "the Sun revolves around Earth every day" without citing any evidence.',
+    )
+    assert quoted_res.classification == "NEUTRAL"
+    assert quoted_res.classification != "CONTRADICTING"
+
+    # J. Insufficient / hypothetical / unrelated rotational context -> NEUTRAL
+    hyp_res = _classify_single(
+        "The Earth revolves around the Sun.",
+        "What if the Sun revolved around Earth instead of Earth orbiting the Sun?",
+    )
+    assert hyp_res.classification == "NEUTRAL"
+
+
+def test_phase84_publisher_independence_dedup_syndication_and_ssrf_logging(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import logging
+    from backend.app.services.evidence.evidence_normalizer import finalize_domain_independence
+    from backend.app.services.evidence.search_provider import validate_external_url_with_reason
+
+    extractor = HeuristicClaimExtractor()
+    normalizer = EvidenceNormalizer()
+    analyzer = EvidenceAnalyzer()
+    claim = extractor.extract("The Earth revolves around the Sun.")[0]
+
+    # G. Multiple NASA pages across subdomains -> 5 items, 1 unique publisher, shared identity note
+    nasa_items = [
+        (
+            "Facts About Earth",
+            "https://science.nasa.gov/earth/facts",
+            "Earth's axis of rotation is tilted 23.4 degrees relative to its orbital plane as Earth revolves around the Sun.",
+        ),
+        (
+            "Chapter 2: Reference Systems",
+            "https://science.nasa.gov/chapter-2",
+            "Heliocentric orbital mechanics describe Earth completing a revolution around the Sun every 365 days and 6 hours.",
+        ),
+        (
+            "Solar System Overview",
+            "https://www.nasa.gov/solar-system/overview",
+            "In our planetary neighborhood, Earth orbits the Sun at roughly one astronomical unit distance across elliptical geometry.",
+        ),
+        (
+            "Earth Energy Budget Research Note",
+            "https://www.giss.nasa.gov/research/orbit",
+            "Seasonal solar insolation shifts because Earth revolves around the Sun while maintaining axial tilt toward Polaris.",
+        ),
+        (
+            "In-Depth Planetary Guide",
+            "https://solarsystem.nasa.gov/planets/earth/in-depth",
+            "Gravitational attraction binds Earth along a stable path around the Sun across consecutive calendar cycles.",
+        ),
+    ]
+    raw_nasa = [
+        RawSearchResult(
+            title=title,
+            url=url,
+            snippet=snippet,
+            published_date="2024-03-01",
+            score=0.95 - idx * 0.03,
+        )
+        for idx, (title, url, snippet) in enumerate(nasa_items)
+    ]
+    norm_nasa, _ = normalizer.normalize_results(
+        claim_id=claim.claim_id,
+        raw_results=raw_nasa,
+        provider_name="tavily",
+        is_mock=False,
+        claim_text=claim.cleaned_claim,
+    )
+    norm_nasa = finalize_domain_independence(norm_nasa)
+    nasa_assessed = analyzer.assess_claim(
+        claim, norm_nasa, provider_status="ok", provider_name="tavily", is_mock=False
+    )
+    assert nasa_assessed.total_source_count == 5
+    assert nasa_assessed.unique_publisher_count == 1
+    assert nasa_assessed.supporting_unique_publisher_count == 1
+    assert nasa_assessed.contradicting_unique_publisher_count == 0
+    assert nasa_assessed.evidence_strength == "moderate"
+    assert all(
+        "share the same publisher identity" in (ev.evidence.independence_note or "")
+        for ev in nasa_assessed.supporting_evidence
+    )
+
+    # H & I. Duplicate URLs (http/https + tracking params), syndicated wire copies, and independent publishers
+    raw_mixed_pub = [
+        RawSearchResult(
+            title="NASA Earth Orbit Summary",
+            url="https://science.nasa.gov/earth/orbit-summary?utm_source=test",
+            snippet="Earth revolves around the Sun once per year.",
+            published_date="2024-03-01",
+            score=0.95,
+        ),
+        RawSearchResult(
+            title="NASA Earth Orbit Summary Duplicate HTTP",
+            url="http://www.science.nasa.gov/earth/orbit-summary/",
+            snippet="Earth revolves around the Sun once per year.",
+            published_date="2024-03-01",
+            score=0.80,
+        ),
+        RawSearchResult(
+            title="Global Science Digest Report on Planetary Orbits",
+            url="https://apnews.com/article/earth-sun-orbit",
+            snippet="Planetary dynamics show Earth revolves around the Sun along an elliptical orbit.",
+            published_date="2024-03-02",
+            score=0.90,
+        ),
+        RawSearchResult(
+            title="Global Science Digest Report on Planetary Orbits",
+            url="https://regional-mirror.example.net/reprint/earth-sun-orbit",
+            snippet="(AP) - Planetary dynamics show Earth revolves around the Sun along an elliptical orbit.",
+            published_date="2024-03-02",
+            score=0.82,
+        ),
+        RawSearchResult(
+            title="Unrelated Discredited Claim Editorial",
+            url="https://tabloid.example.org/sun-orbit-earth",
+            snippet="Modern bloggers confirm that the Sun revolves around Earth daily.",
+            published_date="2024-03-03",
+            score=0.70,
+        ),
+    ]
+    norm_multi, norm_stats = normalizer.normalize_results(
+        claim_id=claim.claim_id,
+        raw_results=raw_mixed_pub,
+        provider_name="tavily",
+        is_mock=False,
+        claim_text=claim.cleaned_claim,
+    )
+    multi_assessed = analyzer.assess_claim(
+        claim, norm_multi, provider_status="ok", provider_name="tavily", is_mock=False
+    )
+    assert norm_stats.duplicate_urls_removed == 1
+    assert norm_stats.syndicated_duplicates_flagged == 1
+    assert multi_assessed.total_source_count == 4
+    assert multi_assessed.unique_publisher_count == 4
+    assert multi_assessed.supporting_unique_publisher_count == 2  # excludes syndicated regional-mirror
+    assert multi_assessed.contradicting_unique_publisher_count == 1
+
+    # K. SSRF protection rejects unsafe URLs cleanly with sanitized diagnostic warnings
+    caplog.clear()
+    search_logger = logging.getLogger("veriscope.evidence.search")
+    monkeypatch.setattr(search_logger, "disabled", False)
+    search_logger.addHandler(caplog.handler)
+    try:
+        with caplog.at_level("WARNING", logger="veriscope.evidence.search"):
+            bad_urls = [
+                "http://127.0.0.1/secret",
+                "http://localhost:8000/api",
+                "https://169.254.169.254/latest/meta-data/",
+                "http://internal-service.local/data",
+                "https://user:supersecretpassword@example.com/path?token=abc",
+                "file:///etc/passwd",
+            ]
+            for bad_url in bad_urls:
+                ok, clean_u, dom, reason = validate_external_url_with_reason(bad_url, resolve_dns=False)
+                assert ok is False
+                assert clean_u is None
+                assert dom is None
+                assert reason is not None
+    finally:
+        search_logger.removeHandler(caplog.handler)
+    assert "supersecretpassword" not in caplog.text
+    assert "token=abc" not in caplog.text
+    assert "disallowed_ip_address" in caplog.text
+    assert "embedded_credentials" in caplog.text
+
+
+def test_phase84_historical_reports_remain_readable_and_preserved(tmp_path: Path) -> None:
+    db_file = tmp_path / "phase84_history.db"
+    db_url = _migrate_sqlite_db(db_file)
+    settings = BackendSettings(
+        database_url=db_url,
+        jwt_secret_key="phase84-history-preservation-secret-key-32",
+        jwt_secret_configured=True,
+        evidence_search_provider="mock",
+    )
+    app = create_app(settings)
+    with TestClient(app) as client:
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "full_name": "History Inspector",
+                "email": "history84@example.com",
+                "password": "HistoryPass84",
+            },
+        )
+        assert reg.status_code == 201
+        headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+        # Submit same claim twice cleanly -> two distinct report IDs preserved in history
+        first = client.post(
+            "/api/v1/fact-check/analyze",
+            headers=headers,
+            json={"text": "The state education budget increased by 4 percent this fiscal year."},
+        )
+        second = client.post(
+            "/api/v1/fact-check/analyze",
+            headers=headers,
+            json={"text": "The state education budget increased by 4 percent this fiscal year."},
+        )
+        assert first.status_code == 200 and second.status_code == 200
+        assert first.json()["report_id"] != second.json()["report_id"]
+
+        hist_list = client.get("/api/v1/fact-check/history", headers=headers)
+        assert hist_list.status_code == 200
+        assert hist_list.json()["total"] == 2
+
+        detail = client.get(f"/api/v1/fact-check/history/{first.json()['report_id']}", headers=headers)
+        assert detail.status_code == 200
+        c0 = detail.json()["claims"][0]
+        assert c0["unique_publisher_count"] >= 1
+        assert c0["supporting_unique_publisher_count"] >= 1
+        assert c0["contradicting_unique_publisher_count"] >= 1
+
+
+def test_phase841_contrastive_exclusion_replica_scope_and_weak_date_guards() -> None:
+    extractor = HeuristicClaimExtractor()
+    normalizer = EvidenceNormalizer()
+    analyzer = EvidenceAnalyzer()
+
+    # 1. Geographic location + replica trap + contrastive "Paris, France, not Berlin, Germany" -> CONTRADICTED
+    eiffel_claim = extractor.extract("The Eiffel Tower is located in Berlin, Germany.")[0]
+    eiffel_raw = [
+        RawSearchResult(
+            title="Copies, replicas and reproductions of the Eiffel Tower in Germany",
+            url="https://landmarks.example.org/eiffel-replicas",
+            snippet="Replica of Berlin Germany has several copies of the Eiffel Tower on its territory.",
+            published_date="2024-01-01",
+            score=0.90,
+        ),
+        RawSearchResult(
+            title='FALSE: "The Eiffel Tower is located in Berlin, Germany."',
+            url="https://geo-factcheck.example.org/eiffel-berlin",
+            snippet='> “The Eiffel Tower is located in Berlin, Germany.” TL;DR The iconic Eiffel Tower is located in Paris, France, not Berlin, Germany.',
+            published_date="2025-02-01",
+            score=0.88,
+        ),
+    ]
+    eiffel_norm, _ = normalizer.normalize_results(
+        claim_id=eiffel_claim.claim_id,
+        raw_results=eiffel_raw,
+        provider_name="tavily",
+        is_mock=False,
+        claim_text=eiffel_claim.cleaned_claim,
+    )
+    eiffel_assessed = analyzer.assess_claim(
+        eiffel_claim, eiffel_norm, provider_status="ok", provider_name="tavily", is_mock=False
+    )
+    assert eiffel_assessed.verdict == "CONTRADICTED"
+    assert eiffel_assessed.supporting_evidence == []
+
+    # 2. Different-object + contrastive negation ("bacterial infections – not viral infections") -> CONTRADICTED
+    abx_res = _classify_single(
+        "Antibiotics cure all viral infections.",
+        "Antibiotics can cure bacterial infections – not viral infections.",
+    )
+    assert abx_res.classification == "CONTRADICTING"
+
+    abx_only_bact = _classify_single(
+        "Antibiotics cure all viral infections.",
+        "Antibiotics can cure bacterial infections effectively.",
+    )
+    assert abx_only_bact.classification != "SUPPORTING"
+
+    # 3. Historical year 1892 + bracketed citation [1] + month-day must not invent conflict or weak 2-token support
+    obscure_claim = extractor.extract("An unindexed obscure committee met in 1892.")[0]
+    obscure_raw = [
+        RawSearchResult(
+            title="National Archives Unindexed Passenger Lists",
+            url="https://archives.gov/passenger-lists",
+            snippet="To search unindexed passenger lists through 1892, you must supply port of entry and vessel name.",
+            published_date="2023-01-01",
+            score=0.80,
+        ),
+        RawSearchResult(
+            title="1892 New York State Election",
+            url="https://encyclopedia.example.org/1892-ny",
+            snippet="The Republican State Committee met on October 11 at the Fifth Avenue Hotel [1].",
+            published_date="2023-01-01",
+            score=0.75,
+        ),
+    ]
+    obscure_norm, _ = normalizer.normalize_results(
+        claim_id=obscure_claim.claim_id,
+        raw_results=obscure_raw,
+        provider_name="tavily",
+        is_mock=False,
+        claim_text=obscure_claim.cleaned_claim,
+    )
+    obscure_assessed = analyzer.assess_claim(
+        obscure_claim, obscure_norm, provider_status="ok", provider_name="tavily", is_mock=False
+    )
+    assert obscure_assessed.verdict == "INSUFFICIENT_EVIDENCE"
+    assert obscure_assessed.contradicting_evidence == []
+
+
+def test_phase85_claim_coverage_ten_claims_and_skip_tracking() -> None:
+    extractor = HeuristicClaimExtractor()
+
+    eight_claims = " ".join(
+        [
+            "The Earth revolves around the Sun.",
+            "Water boils at 100 degrees Celsius at standard atmospheric pressure.",
+            "The Pacific Ocean is the largest ocean on Earth.",
+            "India gained independence from British rule in 1947.",
+            "The United States consists of 50 states.",
+            "The U.S. Constitution was signed in 1787.",
+            "Barack Obama was the 44th President of the United States.",
+            "Federal minimum wage is $7.25 per hour.",
+        ]
+    )
+    cov8 = extractor.extract_with_coverage(eight_claims, max_claims=10)
+    assert cov8.submitted_claim_count == 8
+    assert cov8.extracted_claim_count == 8
+    assert cov8.skipped_claims == []
+    assert cov8.truncated is False
+
+    twelve_plus_dup = " ".join(
+        [f"Statement number {i} reports distinct regional census metric {10 + i}%." for i in range(1, 13)]
+        + ["Statement number 1 reports distinct regional census metric 11%."]
+    )
+    cov12 = extractor.extract_with_coverage(twelve_plus_dup, max_claims=10)
+    assert cov12.submitted_claim_count == 13
+    assert cov12.extracted_claim_count == 10
+    assert cov12.truncated is True
+    statuses = [s.status for s in cov12.skipped_claims]
+    assert statuses.count("skipped_duplicate") == 1
+    assert statuses.count("skipped_limit_exceeded") == 2
+
+
+def test_phase85_numerical_semantic_composition_and_edge_cases() -> None:
+    from backend.app.services.evidence.claim_extractor import (
+        classify_claim_topic,
+        split_compound_claim_components,
+    )
+    from backend.app.services.evidence.reliability_assessment import detect_missing_context_restriction
+    from backend.app.services.evidence.source_credibility import assess_source_credibility
+
+    extractor = HeuristicClaimExtractor()
+    normalizer = EvidenceNormalizer()
+    analyzer = EvidenceAnalyzer()
+
+    # 1. Compound grammatical structure ("consists of Senate and House") must not split dangling NP
+    congress_claim = "The United States Congress consists of the Senate and the House of Representatives."
+    assert len(split_compound_claim_components(congress_claim)) == 1
+    res_cong = _classify_single(
+        congress_claim,
+        "The United States Congress is a bicameral legislature consisting of the Senate and the House of Representatives.",
+    )
+    assert res_cong.classification == "SUPPORTING"
+
+    # 2. Numerical conflict ("75 states" vs "50 states") + map caption rejection
+    states_75 = _classify_single("The United States consists of 75 states.", "The United States consists of 50 states.")
+    assert states_75.classification == "CONTRADICTING"
+    map_caption = _classify_single("The United States consists of 75 states.", "A map showing the United States.")
+    assert map_caption.classification != "SUPPORTING"
+
+    # 3. Context-aware federal minimum wage ($7.25) vs tipped subminimum wage ($2.13)
+    wage_ok = _classify_single(
+        "The federal minimum wage in the United States is $7.25 per hour.",
+        "The federal minimum wage is $7.25 per hour under the Fair Labor Standards Act, while tipped employees receive a cash wage of $2.13 per hour.",
+    )
+    assert wage_ok.classification == "SUPPORTING"
+    wage_bad = _classify_single(
+        "The federal minimum wage in the United States is $15.00 per hour.",
+        "The federal minimum wage is $7.25 per hour effective since July 2009.",
+    )
+    assert wage_bad.classification == "CONTRADICTING"
+
+    # 4. Archival document copy guard ("original copy of the Constitution" != landmark replica)
+    assert (
+        detect_missing_context_restriction(
+            "The U.S. Constitution was signed in 1787.",
+            "The National Archives preserves the original copy of the United States Constitution signed in 1787.",
+        )
+        is None
+    )
+
+    # 5. Abolition vs ongoing collection ("abolished all federal income taxes" vs IRS collects taxes)
+    tax_res = _classify_single(
+        "The United States abolished all federal income taxes in 1995.",
+        "The Internal Revenue Service collects trillions of dollars in federal income taxes annually.",
+    )
+    assert tax_res.classification == "CONTRADICTING"
+
+    # 6. Ordinal presidency matching
+    obama_ok = _classify_single(
+        "Barack Obama was the 44th President of the United States.",
+        "Barack Obama served as the 44th President of the United States from 2009 to 2017.",
+    )
+    assert obama_ok.classification == "SUPPORTING"
+    obama_bad = _classify_single(
+        "Barack Obama was the 45th President of the United States.",
+        "Barack Obama served as the 44th President of the United States from 2009 to 2017.",
+    )
+    assert obama_bad.classification == "CONTRADICTING"
+
+    # 7. Gov/history topic routing & social downranking
+    gov_topic = classify_claim_topic("The U.S. Constitution was signed in 1787.")
+    assert gov_topic.topic == "government_law_history"
+    assert "archives.gov" in gov_topic.recommended_domains
+
+    social_cred = assess_source_credibility(
+        raw_domain="reddit.com",
+        url="https://reddit.com/r/history/comments/123",
+        title="Random thread",
+        excerpt="Some post text",
+        publication_date=None,
+        author=None,
+        is_mock=False,
+    )
+    gov_cred = assess_source_credibility(
+        raw_domain="archives.gov",
+        url="https://www.archives.gov/founding-docs/constitution",
+        title="The Constitution of the United States: Full Text",
+        excerpt="Original signed Constitution text at National Archives.",
+        publication_date="2024-01-01",
+        author=None,
+        is_mock=False,
+    )
+    assert social_cred.priority_boost < 0
+    assert gov_cred.priority_boost > social_cred.priority_boost
+
+
+def test_phase85_evidence_batch_endpoint_partial_failure_and_persistence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from backend.app.services.evidence.fact_check_service import FactCheckService
+
+    db_url = _migrate_sqlite_db(tmp_path / "phase85_batch.sqlite")
+
+    class BatchMockProvider:
+        name = "tavily"
+        is_mock = False
+
+        def search_domains(
+            self,
+            query: str,
+            *,
+            include_domains: list[str] | tuple[str, ...],
+            max_results: int = 5,
+        ) -> SearchProviderResponse:
+            return self.search(query, max_results=max_results, include_domains=include_domains)
+
+        def search(
+            self,
+            query: str,
+            max_results: int = 5,
+            include_domains: list[str] | tuple[str, ...] | None = None,
+        ) -> SearchProviderResponse:
+            q_low = query.lower()
+            if "trigger" in q_low:
+                raise RuntimeError("Simulated upstream timeout for item")
+            if "boiling" in q_low or "100" in q_low:
+                return SearchProviderResponse(
+                    provider_name="tavily",
+                    is_mock=False,
+                    status="ok",
+                    results=[
+                        RawSearchResult(
+                            title="Water Boiling Point",
+                            url="https://www.nist.gov/water-boiling",
+                            snippet="Pure water boils at 100 degrees Celsius at standard atmospheric pressure.",
+                            published_date="2024-01-01",
+                            score=0.95,
+                        )
+                    ],
+                )
+            return SearchProviderResponse(
+                provider_name="tavily",
+                is_mock=False,
+                status="ok",
+                results=[
+                    RawSearchResult(
+                        title="U.S. Congress Structure",
+                        url="https://www.congress.gov/bicameral",
+                        snippet="The United States Congress is bicameral, consisting of the Senate and the House of Representatives.",
+                        published_date="2024-02-01",
+                        score=0.92,
+                    )
+                ],
+            )
+
+    app = create_app(
+        BackendSettings(
+            environment="development",
+            database_url=db_url,
+            jwt_secret_key="phase85-batch-test-secret-key-at-least-32-chars",
+            evidence_batch_max_concurrency=2,
+        )
+    )
+    with TestClient(app) as client:
+        app.state.fact_check_service = FactCheckService(
+            app.state.settings,
+            provider=BatchMockProvider(),
+            resolve_dns=False,
+        )
+        headers = _register_headers(client, "batch_user@example.com")
+
+        res = client.post(
+            "/api/v1/fact-check/batch",
+            headers=headers,
+            json={
+                "items": [
+                    "Water boils at 100 degrees Celsius at standard atmospheric pressure.",
+                    "   ",
+                    "This item should trigger_error upstream cleanly.",
+                    "The United States Congress consists of the Senate and the House of Representatives.",
+                ],
+                "include_ml_comparison": False,
+            },
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["total_requested"] == 4
+        assert body["completed_count"] == 2
+        assert body["invalid_count"] == 1
+        assert body["failed_count"] == 1
+        assert body["persisted_count"] == 2
+        assert body["total_provider_requests_used"] >= 2
+        assert body["items"][0]["index"] == 0
+        assert body["items"][0]["status"] == "completed"
+        assert body["items"][0]["report"]["analysis_type"] == "evidence_batch"
+        assert body["items"][0]["report"]["batch_id"] == body["batch_id"]
+        assert body["items"][0]["report"]["completeness_status"] in ("complete", "unverified", "partial_support_incomplete")
+        assert body["items"][1]["index"] == 1
+        assert body["items"][1]["status"] == "invalid_input"
+        assert body["items"][2]["index"] == 2
+        assert body["items"][2]["status"] == "failed"
+        assert "timeout" in (body["items"][2]["error"] or "").lower()
+        assert body["items"][3]["index"] == 3
+        assert body["items"][3]["report"]["overall_verdict"] == "SUPPORTED"
+
+        # History endpoint exposes analysis_type, batch_id, and search filters
+        hist = client.get("/api/v1/fact-check/history?analysis_type=evidence_batch&search=Congress", headers=headers)
+        assert hist.status_code == 200
+        h_body = hist.json()
+        assert h_body["total"] == 1
+        assert h_body["items"][0]["batch_id"] == body["batch_id"]
+        assert h_body["items"][0]["batch_index"] == 3
+
+
+def test_phase851_p0_entity_ordinal_duration_rebuttal_and_geographic_fixes() -> None:
+    # D01: Strict entity & event alignment (Zorvex Scientific Council vs NASA Pluto "too slowly to be an asteroid")
+    zorvex = _assess_snippets(
+        "An organization named Zorvex Scientific Council discovered a new planet in 1892.",
+        [
+            (
+                "https://science.nasa.gov/dwarf-planets/pluto/",
+                "In 1930, Clyde Tombaugh discovered a new planet called Pluto, which moved too slowly to be an asteroid.",
+            ),
+            (
+                "https://britannica.com/science/planet",
+                "Ancient observers tracked planets visible in the night sky centuries ago.",
+            ),
+        ],
+    )
+    assert zorvex.verdict == "INSUFFICIENT_EVIDENCE"
+    assert zorvex.contradicting_evidence == []
+    assert any("Zorvex Scientific Council" in ev.classification_reason for ev in zorvex.neutral_evidence)
+
+    # Unseen D01 entity isolation ("Helios Lunar Foundation" vs unrelated Mars discovery)
+    helios = _assess_snippets(
+        "A consortium named Helios Lunar Foundation built a telescope in 1911.",
+        [
+            (
+                "https://observatory.example.org/history",
+                "In 1924, Edwin Hubble used a telescope to prove galaxies exist beyond the Milky Way.",
+            ),
+        ],
+    )
+    assert helios.verdict == "INSUFFICIENT_EVIDENCE"
+
+    # D02: Context-aware ordinal binding (demographic first vs 44th overall succession)
+    obama = _assess_snippets(
+        "Barack Obama served as the 44th president of the United States.",
+        [
+            (
+                "https://whitehouse.gov/about-the-white-house/presidents/barack-obama/",
+                "Barack Obama was the first African-American elected president. Obama was inaugurated as the 44th president of the United States.",
+            ),
+        ],
+    )
+    assert obama.verdict == "SUPPORTED"
+    assert obama.contradicting_evidence == []
+
+    # Conflicting overall succession still triggers CONTRADICTED, while unseen subgroup first stays NEUTRAL
+    obama_wrong = _classify_single(
+        "Barack Obama served as the 45th president of the United States.",
+        "Barack Obama was inaugurated as the 44th president of the United States.",
+    )
+    assert obama_wrong.classification == "CONTRADICTING"
+    unseen_subgroup = _classify_single(
+        "Sandra Day O'Connor served as the 102nd Justice of the Supreme Court.",
+        "Sandra Day O'Connor was the first woman appointed to the Supreme Court.",
+    )
+    assert unseen_subgroup.classification != "CONTRADICTING"
+
+    # D03: Duration & Constitutional legal-language normalization (with cross-sentence pronoun resolution)
+    term_res = _assess_snippets(
+        "The president of the United States is elected for a four-year term.",
+        [
+            (
+                "https://archives.gov/founding-docs/constitution-transcript",
+                "Article II, Section 1: The executive Power shall be vested in a President of the United States of America. "
+                "He shall hold his Office during the Term of four Years.",
+            ),
+        ],
+    )
+    assert term_res.verdict == "SUPPORTED"
+    # Forty-eight months equivalence and age-requirement separation ("thirty five years")
+    term_months = _classify_single(
+        "A governor is elected for a 4-year term.",
+        "The governor serves a term of forty-eight months and must be at least thirty-five years of age.",
+    )
+    assert term_months.classification == "SUPPORTING"
+
+    # D04: Legal/IRS rebuttal selected over disputed taxpayer contention ("Contention:" prefix ignored)
+    tax_rebuttal = _assess_snippets(
+        "The United States has abolished all federal income taxes.",
+        [
+            (
+                "https://www.irs.gov/privacy-disclosure/the-truth-about-frivolous-tax-arguments",
+                "Contention: Federal income taxes were abolished and taxpayers are not subject to tax. "
+                "The Law: The IRS and federal courts have uniformly rejected this frivolous argument, confirming federal income tax remains constitutional and enforceable.",
+            ),
+        ],
+    )
+    assert tax_rebuttal.verdict == "CONTRADICTED"
+    reason_lower = tax_rebuttal.contradicting_evidence[0].classification_reason.lower()
+    assert "uniformly rejected" in reason_lower or "remains constitutional" in reason_lower
+    assert "contention:" not in reason_lower
+
+    # D05: Geographic contradiction with comparison ("Brandenburg Gate in Berlin... and Eiffel Tower in Paris, France") + replica separation
+    eiffel = _assess_snippets(
+        "The Eiffel Tower is located in Berlin, Germany.",
+        [
+            (
+                "https://comparison.example.org/landmarks",
+                "The Brandenburg Gate in Berlin, Germany, and the Eiffel Tower in Paris, France, are famous landmarks.",
+            ),
+            (
+                "https://landmarks.example.org/replicas",
+                "Several small replicas of the Eiffel Tower appear in exhibitions across Germany.",
+            ),
+        ],
+    )
+    assert eiffel.verdict == "CONTRADICTED"
+    assert eiffel.supporting_evidence == []
+
+
+def test_phase851_p1_debt_semantic_credibility_partial_ssrf_and_benchmarks(
+    tmp_path: Path,
+) -> None:
+    from backend.app.services.evidence.evidence_normalizer import EvidenceNormalizer
+    from backend.app.services.evidence.search_provider import validate_http_redirect_url
+    from backend.app.services.evidence.source_credibility import assess_source_credibility
+
+    # D06: Financial national debt (1835 historical vs current debt vs budget deficit)
+    debt_hist = _assess_snippets(
+        "The United States government has completely eliminated its national debt.",
+        [
+            (
+                "https://history.example.org/1835-debt",
+                "In 1835, President Andrew Jackson briefly paid off the national debt of the United States.",
+            ),
+        ],
+    )
+    assert debt_hist.verdict == "INSUFFICIENT_EVIDENCE"
+
+    debt_current = _assess_snippets(
+        "The United States government has completely eliminated its national debt.",
+        [
+            (
+                "https://fiscaldata.treasury.gov/americas-finance-guide/national-debt/",
+                "The U.S. national debt exceeds $36 trillion as total public debt outstanding remains active.",
+            ),
+        ],
+    )
+    assert debt_current.verdict == "CONTRADICTED"
+
+    # D07: Constitutional Congress composition ("shall consist of") & NASA Earth orbiting Sun
+    cong = _classify_single(
+        "The United States Congress consists of the Senate and the House of Representatives.",
+        "All legislative Powers herein granted shall be vested in a Congress of the United States, which shall consist of a Senate and House of Representatives.",
+    )
+    assert cong.classification == "SUPPORTING"
+
+    nasa_earth = _classify_single(
+        "The Earth revolves around the Sun.",
+        "Earth is one of the planets orbiting the Sun. Unrelated funding for distant deep-space probes was $400 million.",
+    )
+    assert nasa_earth.classification == "SUPPORTING"
+
+    # D08: Document-level credibility (LoC book description & NASA educational materials -> secondary)
+    loc_book = assess_source_credibility(
+        raw_domain="www.loc.gov",
+        url="https://www.loc.gov/catdir/enhancements/fy1204/2011041234-d.html",
+        title="Publisher description for National Geographic Eyewitness to Space",
+        excerpt="Book description and bibliographic summary for a National Geographic reference volume.",
+        publication_date="2020-05-01",
+        author=None,
+        is_mock=False,
+    )
+    assert loc_book.source_tier == "secondary"
+
+    nasa_edu = assess_source_credibility(
+        raw_domain="www.nasa.gov",
+        url="https://www.nasa.gov/learning-resources/for-kids-and-students/what-is-earth/",
+        title="What Is Earth? Educational Resources for Classroom Teachers",
+        excerpt="Lesson plan and educational material introducing planets for students.",
+        publication_date="2023-03-01",
+        author=None,
+        is_mock=False,
+    )
+    assert nasa_edu.source_tier == "secondary"
+
+    # D09: Partial verification aggregation (Earth revolves SUPPORTED + Zorvex INSUFFICIENT_EVIDENCE)
+    from backend.app.services.evidence.fact_check_service import FactCheckService
+
+    class PartialMockProvider(SearchProvider):
+        name = "tavily"
+        is_mock = False
+
+        def search(self, query: str, max_results: int = 5) -> SearchProviderResponse:
+            q_low = query.lower()
+            if "zorvex" in q_low:
+                return SearchProviderResponse(
+                    provider_name="tavily",
+                    is_mock=False,
+                    status="ok",
+                    results=[
+                        RawSearchResult(
+                            title="Pluto Discovery",
+                            url="https://science.nasa.gov/pluto",
+                            snippet="In 1930, Clyde Tombaugh discovered Pluto, which moved too slowly to be an asteroid.",
+                            published_date="2024-01-01",
+                            score=0.9,
+                        )
+                    ],
+                )
+            return SearchProviderResponse(
+                provider_name="tavily",
+                is_mock=False,
+                status="ok",
+                results=[
+                    RawSearchResult(
+                        title="Earth Orbit Overview",
+                        url="https://science.nasa.gov/earth/facts/",
+                        snippet="Official mission data confirms Earth orbits the Sun once every 365.25 days.",
+                        published_date="2024-02-01",
+                        score=0.95,
+                    )
+                ],
+            )
+
+    app = create_app(
+        BackendSettings(environment="development", database_url=None)
+    )
+    svc = FactCheckService(app.state.settings, provider=PartialMockProvider(), resolve_dns=False)
+    rep = svc.analyze(
+        text="The Earth revolves around the Sun. An organization named Zorvex Scientific Council discovered a new planet in 1892.",
+        client_key="test:d09",
+        include_ml_comparison=False,
+    )
+    assert rep.coverage is not None
+    assert rep.coverage.submitted_count == 2
+    assert rep.coverage.extracted_count == 2
+    assert rep.coverage.evaluated_count == 2
+    assert rep.coverage.skipped_count == 0
+    assert rep.coverage.coverage_percentage == 100.0
+    assert rep.claims[0].verdict == "SUPPORTED"
+    assert rep.claims[1].verdict == "INSUFFICIENT_EVIDENCE"
+    assert rep.completeness_status == "partial_support_incomplete"
+
+    # D13: SSRF diagnostic categorization (DNS failure vs blocked host vs private IP vs redirect)
+    normalizer = EvidenceNormalizer()
+    _, stats = normalizer.normalize_results(
+        claim_id="test-ssrf",
+        raw_results=[
+            RawSearchResult(title="Bad Scheme", url="ftp://example.com/file", snippet="bad"),
+            RawSearchResult(title="Loopback", url="http://127.0.0.1/admin", snippet="bad"),
+            RawSearchResult(title="Metadata", url="http://169.254.169.254/latest/meta-data", snippet="bad"),
+            RawSearchResult(title="Internal Host", url="https://db.internal/secrets", snippet="bad"),
+            RawSearchResult(title="Valid", url="https://www.nasa.gov/earth", snippet="Valid article content here."),
+        ],
+        provider_name="tavily",
+        is_mock=False,
+        resolve_dns=False,
+    )
+    assert stats.invalid_urls_filtered == 4
+    assert stats.url_rejection_breakdown.get("unsupported_scheme") == 1
+    assert stats.url_rejection_breakdown.get("private_or_reserved_ip") == 2
+    assert stats.url_rejection_breakdown.get("blocked_hostname") == 1
+
+    redir_ok, _, redir_reason = validate_http_redirect_url("http://169.254.169.254/latest/meta-data")
+    assert redir_ok is False
+    assert redir_reason == "disallowed_ip_address"
+
+
+def test_phase851_complete_benchmark_matrix_and_location_reformulation() -> None:
+    from backend.app.services.evidence.fact_check_service import FactCheckService
+
+    # Benchmark #5: Mars has two natural satellites (written number + entity count)
+    mars = _assess_snippets(
+        "Mars has two natural satellites.",
+        [
+            (
+                "https://science.nasa.gov/mars/moons/",
+                "Official NASA overview confirms Mars has two small natural satellites named Phobos and Deimos.",
+            )
+        ],
+    )
+    assert mars.verdict == "SUPPORTED"
+
+    # Benchmark #6: Pacific Ocean largest ocean on Earth
+    pacific = _assess_snippets(
+        "The Pacific Ocean is the largest ocean on Earth.",
+        [
+            (
+                "https://oceanservice.noaa.gov/facts/biggestocean.html",
+                "NOAA records confirm the Pacific Ocean is the largest and deepest ocean on Earth.",
+            )
+        ],
+    )
+    assert pacific.verdict == "SUPPORTED"
+
+    # Benchmark #11: "has 75 states" vs "50 states and 5 territories" (territory count separated from state count)
+    states_75 = _assess_snippets(
+        "The United States has 75 states.",
+        [
+            (
+                "https://www.usa.gov/states-and-territories",
+                "The United States consists of 50 states, a federal district, and 5 major territories.",
+            )
+        ],
+    )
+    assert states_75.verdict == "CONTRADICTED"
+    assert "50 states" in states_75.contradicting_evidence[0].classification_reason
+
+    # Benchmark #13: Constitution signed in 1787 (with archival copy guard)
+    const_1787 = _assess_snippets(
+        "The United States Constitution was signed in 1787.",
+        [
+            (
+                "https://www.archives.gov/founding-docs/constitution",
+                "Delegates signed the original copy of the United States Constitution on September 17, 1787.",
+            )
+        ],
+    )
+    assert const_1787.verdict == "SUPPORTED"
+
+    # D06: Annual budget deficit does NOT falsely establish or contradict national debt elimination on its own
+    deficit_only = _assess_snippets(
+        "The United States government has completely eliminated its national debt.",
+        [
+            (
+                "https://www.cbo.gov/topics/budget",
+                "The federal budget deficit is projected at $1.7 trillion for the fiscal year.",
+            )
+        ],
+    )
+    assert deficit_only.verdict == "INSUFFICIENT_EVIDENCE"
+
+    # D05: Bounded neutral query reformulation (max 1 extra call when initial retrieval is insufficient)
+    class LocReformProvider(SearchProvider):
+        name = "tavily"
+        is_mock = False
+
+        def __init__(self) -> None:
+            self.queries: list[str] = []
+
+        def search(self, query: str, max_results: int = 5) -> SearchProviderResponse:
+            self.queries.append(query)
+            if "berlin" in query.lower():
+                return SearchProviderResponse(
+                    provider_name="tavily",
+                    is_mock=False,
+                    status="ok",
+                    results=[
+                        RawSearchResult(
+                            title="Replicas in Germany",
+                            url="https://landmarks.example.org/berlin-replicas",
+                            snippet="Miniatures and replicas of famous European monuments are displayed across Germany.",
+                            published_date="2024-01-01",
+                            score=0.7,
+                        )
+                    ],
+                )
+            return SearchProviderResponse(
+                provider_name="tavily",
+                is_mock=False,
+                status="ok",
+                results=[
+                    RawSearchResult(
+                        title="Eiffel Tower - Official Site",
+                        url="https://www.toureiffel.paris/en",
+                        snippet="The Eiffel Tower stands on the Champ de Mars in Paris, France.",
+                        published_date="2024-03-01",
+                        score=0.95,
+                    )
+                ],
+            )
+
+    provider = LocReformProvider()
+    app = create_app(BackendSettings(environment="development", database_url=None))
+    svc = FactCheckService(app.state.settings, provider=provider, resolve_dns=False)
+    rep = svc.analyze(
+        text="The Eiffel Tower is located in Berlin, Germany.",
+        client_key="test:d05-reform",
+        include_ml_comparison=False,
+    )
+    assert rep.overall_verdict == "CONTRADICTED"
+    assert len(provider.queries) == 2
+    assert "location country city" in provider.queries[1].lower()
+    assert rep.coverage is not None
+    assert rep.coverage.provider_requests_used == 2
+
+
+def test_phase852_historical_milestones_financial_metrics_and_numeric_operators() -> None:
+    # 1. Historical milestone separation & coordinated subject inheritance (Constitution 1787/1788/1789)
+    congress_excerpt = (
+        "# U.S. Founding Documents A Century of Lawmaking - ## The Constitution Constitution "
+        "Written in 1787, ratified in 1788, and in operation since 1789, the U.S. Constitution is "
+        "the world's longest surviving written charter of government."
+    )
+    const_written = _assess_snippets(
+        "The United States Constitution was written in 1787.",
+        [("https://www.congress.gov/founding-documents", congress_excerpt)],
+    )
+    assert const_written.verdict == "SUPPORTED"
+    assert len(const_written.contradicting_evidence) == 0
+
+    const_ratified = _assess_snippets(
+        "The United States Constitution was ratified in 1788.",
+        [("https://www.congress.gov/founding-documents", congress_excerpt)],
+    )
+    assert const_ratified.verdict == "SUPPORTED"
+
+    const_wrong_written_year = _assess_snippets(
+        "The United States Constitution was written in 1789.",
+        [("https://www.congress.gov/founding-documents", congress_excerpt)],
+    )
+    assert const_wrong_written_year.verdict == "CONTRADICTED"
+
+    # Writing vs signing are distinct milestone categories
+    const_signed_mismatch = _assess_snippets(
+        "The United States Constitution was signed in 1787.",
+        [("https://archives.example.gov/charter", "The Constitution was written in 1787 and ratified in 1788.")],
+    )
+    assert const_signed_mismatch.verdict == "INSUFFICIENT_EVIDENCE"
+
+    # Company founding vs incorporation & product announcement vs release & unrelated neighbor date
+    co_excerpt = "Acme Robotics was founded in 2010 and incorporated in 2012. Neighboring Factory B opened in 2015."
+    assert _assess_snippets("Acme Robotics was founded in 2010.", [("https://sec.example.gov/acme", co_excerpt)]).verdict == "SUPPORTED"
+    assert _assess_snippets("Acme Robotics was incorporated in 2012.", [("https://sec.example.gov/acme", co_excerpt)]).verdict == "SUPPORTED"
+
+    prod_excerpt = "Gadget X was announced in 2022 and released in 2023."
+    assert _assess_snippets("Gadget X was released in 2023.", [("https://press.example.com/gx", prod_excerpt)]).verdict == "SUPPORTED"
+    assert _assess_snippets("Gadget X was announced in 2023.", [("https://press.example.com/gx", prod_excerpt)]).verdict == "CONTRADICTED"
+
+    # 2. Financial metric scope separation (must remain neutral rather than contradicting)
+    nonfin_ev = (
+        "https://www.federalreserve.gov/releases/z1",
+        "Domestic nonfinancial debt outstanding was $79.7 trillion at the end of the third quarter of 2025.",
+    )
+    assert _assess_snippets("The United States national debt exceeds $36 trillion.", [nonfin_ev]).verdict == "INSUFFICIENT_EVIDENCE"
+
+    # Gross federal debt != debt held by the public
+    assert _assess_snippets(
+        "Gross federal debt exceeds $36 trillion.",
+        [("https://www.cbo.gov/debt", "Federal debt held by the public reached $28 trillion in 2024.")],
+    ).verdict == "INSUFFICIENT_EVIDENCE"
+
+    # Deficit, expenditure, revenue, debt-to-GDP, household, corporate, and projections remain neutral against national debt
+    unrelated_fiscal = _assess_snippets(
+        "The United States national debt exceeds $36 trillion.",
+        [
+            ("https://www.cbo.gov/budget", "The federal budget deficit was $1.8 trillion and government revenue reached $4.9 trillion while government spending totaled $6.8 trillion."),
+            ("https://www.federalreserve.gov/hh", "Household debt climbed to $18 trillion and corporate debt reached $13 trillion while debt-to-GDP ratio stood at 122 percent."),
+            ("https://www.cbo.gov/outlook", "CBO forecast projected U.S. national debt will reach $50 trillion by 2034."),
+        ],
+    )
+    assert unrelated_fiscal.verdict == "INSUFFICIENT_EVIDENCE"
+    assert len(unrelated_fiscal.contradicting_evidence) == 0
+
+    # Domain routing prioritizes official Treasury/CBO/GAO sources for U.S. national debt claims
+    profile = HeuristicClaimExtractor().extract("The United States national debt exceeds $36 trillion.")[0]
+    from backend.app.services.evidence.claim_extractor import classify_claim_topic
+    topic = classify_claim_topic(profile.cleaned_claim)
+    assert topic.recommended_domains[:4] == ("fiscaldata.treasury.gov", "treasury.gov", "cbo.gov", "gao.gov")
+
+    # 3. Numeric comparison operators & boundary behavior
+    assert _assess_snippets(
+        "The United States national debt exceeds $36 trillion.",
+        [("https://fiscaldata.treasury.gov/debt", "U.S. national debt currently stands at $37 trillion in 2025.")],
+    ).verdict == "SUPPORTED"
+    assert _assess_snippets(
+        "The United States national debt exceeds $36 trillion.",
+        [("https://fiscaldata.treasury.gov/debt", "U.S. national debt currently stands at $35 trillion in 2025.")],
+    ).verdict == "CONTRADICTED"
+    assert _assess_snippets(
+        "The United States national debt exceeds $36 trillion.",
+        [("https://fiscaldata.treasury.gov/debt", "U.S. national debt currently stands at $36 trillion in 2025.")],
+    ).verdict == "CONTRADICTED"
+    assert _assess_snippets(
+        "The United States national debt is at least $36 trillion.",
+        [("https://fiscaldata.treasury.gov/debt", "U.S. national debt currently stands at $36 trillion in 2025.")],
+    ).verdict == "SUPPORTED"
+    assert _assess_snippets(
+        "The United States national debt is approximately $36 trillion.",
+        [("https://fiscaldata.treasury.gov/debt", "U.S. national debt currently stands at $36.8 trillion in 2025.")],
+    ).verdict == "SUPPORTED"
+    assert _assess_snippets(
+        "The federal minimum wage in the United States is between $7 and $8 per hour.",
+        [("https://www.dol.gov/wage", "The federal minimum wage is $7.25 per hour.")],
+    ).verdict == "SUPPORTED"
+    # Incompatible historical measurement date remains neutral
+    assert _assess_snippets(
+        "In 2025, the United States national debt exceeds $36 trillion.",
+        [("https://history.treasury.gov/2010", "In 2010, U.S. national debt stood at $13 trillion.")],
+    ).verdict == "INSUFFICIENT_EVIDENCE"

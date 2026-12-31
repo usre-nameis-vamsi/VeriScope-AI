@@ -28,6 +28,22 @@ class ExplanationFeatureItem(BaseModel):
     direction: Literal["TRUE", "FALSE"]
 
 
+class VocabularyCoveragePayload(BaseModel):
+    """Frozen TF-IDF vocabulary coverage metrics for meaningful input tokens."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    total_tokens: int = Field(..., ge=0)
+    meaningful_tokens: int = Field(..., ge=0)
+    in_vocabulary_tokens: int = Field(..., ge=0)
+    oov_terms: list[str] = Field(default_factory=list)
+    oov_count: int = Field(..., ge=0)
+    coverage_ratio: float = Field(..., ge=0.0, le=1.0)
+    is_low_coverage: bool
+    coverage_level: Literal["high", "limited", "low"]
+    notice: str
+
+
 class ExplanationPayload(BaseModel):
     """Structured local linguistic explanation or unavailability notice."""
 
@@ -45,6 +61,7 @@ class ExplanationPayload(BaseModel):
     negative_contributions: list[ExplanationFeatureItem] = Field(default_factory=list)
     summary: str | None = None
     limitation_notice: str | None = None
+    vocabulary_coverage: VocabularyCoveragePayload | None = None
 
 
 class ValidationErrorDetail(BaseModel):

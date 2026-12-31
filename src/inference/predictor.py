@@ -14,6 +14,7 @@ from src.inference.schemas import (
     PredictionResponse,
     ProbabilityBreakdown,
     ValidationErrorDetail,
+    VocabularyCoveragePayload,
 )
 from src.models.pipeline import INT_TO_LABEL, load_binary_model
 
@@ -51,7 +52,7 @@ class VeriScopePredictor:
     def from_model_dir(
         cls,
         model_dir: Path | str | None = None,
-        abstention_threshold: float = 0.55,
+        abstention_threshold: float = 0.60,
     ) -> "VeriScopePredictor":
         """Construct a predictor from an explicit model directory."""
         resolved = Path(model_dir) if model_dir is not None else DEFAULT_MODEL_DIR
@@ -207,10 +208,17 @@ class VeriScopePredictor:
         top_n: int,
     ) -> ExplanationPayload:
         if not include_explanation:
+            vocab_cov = None
+            if self._explainer is not None:
+                cleaned = self._explainer.preprocessor.transform([validated_text])[0]
+                vocab_cov = VocabularyCoveragePayload(
+                    **self._explainer.compute_vocabulary_coverage(cleaned).to_dict()
+                )
             return ExplanationPayload(
                 available=False,
                 status="omitted",
                 reason="Explanation omitted by caller request (include_explanation=False).",
+                vocabulary_coverage=vocab_cov,
             )
         if self._explainer is None:
             return ExplanationPayload(
@@ -239,4 +247,9 @@ class VeriScopePredictor:
             ],
             summary=local_exp.summary_explanation,
             limitation_notice=local_exp.limitation_notice,
+            vocabulary_coverage=(
+                VocabularyCoveragePayload(**local_exp.vocabulary_coverage.to_dict())
+                if local_exp.vocabulary_coverage is not None
+                else None
+            ),
         )

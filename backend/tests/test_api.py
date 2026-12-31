@@ -243,3 +243,70 @@ def test_cors_allowlist_and_production_wildcard_guard(client: TestClient) -> Non
 
     with pytest.raises(ValueError, match="Wildcard"):
         BackendSettings(environment="production", cors_origins=["*"])
+
+
+def test_default_abstention_threshold_060_and_seawater_oov_regression(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from backend.app.core.config import build_settings_from_env
+
+    monkeypatch.delenv("VERISCOPE_ABSTENTION_THRESHOLD", raising=False)
+    env_defaults = build_settings_from_env()
+    assert BackendSettings().abstention_threshold == pytest.approx(0.60, abs=1e-9)
+    assert env_defaults.abstention_threshold == pytest.approx(0.60, abs=1e-9)
+
+    app = create_app(BackendSettings())
+    with TestClient(app) as test_client:
+        seawater_resp = test_client.post(
+            "/api/v1/predict",
+            json={
+                "statement": (
+                    "Scientists have confirmed that drinking ordinary seawater provides "
+                    "more hydration than drinking fresh water."
+                ),
+                "include_explanation": True,
+            },
+        )
+        assert seawater_resp.status_code == 200
+        body = seawater_resp.json()
+        assert body["status"] == "abstained"
+        assert body["prediction"] == "UNCERTAIN"
+        assert body["abstained"] is True
+        assert body["confidence"] < 0.60
+        assert "0.6000" in body["abstention_reason"]
+        vocab_cov = body["explanation"]["vocabulary_coverage"]
+        assert vocab_cov["is_low_coverage"] is True
+        assert vocab_cov["oov_terms"] == ["seawater", "hydration"]
+        assert vocab_cov["meaningful_tokens"] == 9
+        assert vocab_cov["in_vocabulary_tokens"] == 7
+
+        # Borderline explicit override to 0.55 preserves user configurability
+        override_resp = test_client.post(
+            "/api/v1/predict",
+            json={
+                "statement": (
+                    "Scientists have confirmed that drinking ordinary seawater provides "
+                    "more hydration than drinking fresh water."
+                ),
+                "abstention_threshold": 0.55,
+            },
+        )
+        assert override_resp.status_code == 200
+        assert override_resp.json()["status"] == "classified"
+        assert override_resp.json()["prediction"] == "TRUE"
+
+        # Political-domain statement stays classified under default 0.60
+        political_resp = test_client.post(
+            "/api/v1/predict",
+            json={
+                "statement": (
+                    "Barack Obama is only the second Democrat in the last 75 years "
+                    "to win Ohio twice with more than 50 percent of the vote."
+                )
+            },
+        )
+        assert political_resp.status_code == 200
+        pol_body = political_resp.json()
+        assert pol_body["status"] == "classified"
+        assert pol_body["prediction"] == "TRUE"
+        assert pol_body["explanation"]["vocabulary_coverage"]["is_low_coverage"] is False

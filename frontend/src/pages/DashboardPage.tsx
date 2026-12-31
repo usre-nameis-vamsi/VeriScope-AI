@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { RotateCcw, Send } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { RotateCcw, Send, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { ApiClientError, predictStatement } from '../api/client';
 import { Disclaimer } from '../components/Disclaimer';
 import { ErrorMessage } from '../components/ErrorMessage';
@@ -26,16 +27,40 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   health,
   healthError,
 }) => {
+  const navigate = useNavigate();
   const [statement, setStatement] = useState('');
+  const [analyzedStatement, setAnalyzedStatement] = useState('');
   const [includeExplanation, setIncludeExplanation] = useState(true);
-  const [abstentionThreshold, setAbstentionThreshold] = useState(0.55);
+  const [abstentionThreshold, setAbstentionThreshold] = useState(0.6);
   const [loading, setLoading] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<{ code: string | null; message: string } | null>(null);
   const [result, setResult] = useState<PredictionResponse | null>(null);
+  const inFlightRef = useRef(false);
+  const requestSeqRef = useRef(0);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      requestSeqRef.current += 1;
+    };
+  }, []);
+
+  const handleCancelRequest = () => {
+    if (!inFlightRef.current) return;
+    requestSeqRef.current += 1;
+    inFlightRef.current = false;
+    setLoading(false);
+    setApiError(null);
+  };
 
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || inFlightRef.current) {
+      return;
+    }
     setValidationError(null);
     setApiError(null);
 
@@ -50,15 +75,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       return;
     }
 
+    inFlightRef.current = true;
+    const reqId = ++requestSeqRef.current;
     setLoading(true);
+    const submittedText = statement;
     try {
       const response = await predictStatement({
-        statement,
+        statement: submittedText,
         include_explanation: includeExplanation,
         abstention_threshold: abstentionThreshold,
       });
+      if (!isMountedRef.current || reqId !== requestSeqRef.current) return;
+      setAnalyzedStatement(submittedText);
       setResult(response);
     } catch (err) {
+      if (!isMountedRef.current || reqId !== requestSeqRef.current) return;
       setResult(null);
       if (err instanceof ApiClientError) {
         setApiError({ code: err.code, message: err.message });
@@ -66,15 +97,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         setApiError({ code: 'UNKNOWN_ERROR', message: 'Failed to analyze statement.' });
       }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current && reqId === requestSeqRef.current) {
+        inFlightRef.current = false;
+        setLoading(false);
+      }
     }
   };
 
   const handleClear = () => {
     setStatement('');
+    setAnalyzedStatement('');
     setValidationError(null);
     setApiError(null);
     setResult(null);
+  };
+
+  const handleVerifyWithEvidence = () => {
+    const targetText = (analyzedStatement || statement).trim();
+    navigate('/fact-check', {
+      state: { prefillText: targetText, from: 'detection-workspace' },
+    });
   };
 
   return (
@@ -85,8 +127,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             Detection Workspace
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Submit a claim to the FastAPI inference service for classification, uncertainty
-            checking, and local n-gram attribution.
+            ML-based linguistic pattern prediction using the trained LIAR dataset. This prediction
+            is not independent factual verification.
           </p>
         </div>
 
@@ -153,8 +195,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 className="rounded-lg border border-slate-700 bg-navy-950 px-2.5 py-1 font-mono text-xs text-slate-100 focus:border-violet-500 focus:outline-none"
               >
                 <option value={0.5}>0.50 (Disabled)</option>
-                <option value={0.55}>0.55 (Default)</option>
-                <option value={0.6}>0.60 (Strict)</option>
+                <option value={0.55}>0.55 (Lenient)</option>
+                <option value={0.6}>0.60 (Default)</option>
                 <option value={0.7}>0.70 (High Confidence)</option>
               </select>
             </label>
@@ -164,11 +206,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <button
               type="button"
               onClick={handleClear}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:opacity-50"
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
               <span>Clear</span>
             </button>
+            {loading ? (
+              <button
+                type="button"
+                onClick={handleCancelRequest}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-2.5 text-sm font-medium text-rose-200 transition hover:bg-rose-900/40"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+                <span>Cancel</span>
+              </button>
+            ) : null}
             <button
               type="submit"
               disabled={loading}
@@ -206,11 +259,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         <ErrorMessage title="API Request Failed" code={apiError.code} message={apiError.message} />
       ) : null}
 
+      <div aria-live="polite" className="sr-only">
+        {loading ? 'Analyzing statement...' : result ? `Analysis complete: ${result.prediction ?? result.status}` : ''}
+      </div>
+
       {loading ? <LoadingSkeleton rows={4} label="Analyzing statement via FastAPI..." /> : null}
 
       {!loading && result ? (
         <div className="space-y-6">
-          <PredictionResultCard result={result} abstentionThreshold={abstentionThreshold} />
+          <PredictionResultCard
+            result={result}
+            abstentionThreshold={abstentionThreshold}
+            onVerifyWithEvidence={handleVerifyWithEvidence}
+          />
           {result.status !== 'invalid_input' ? (
             <ExplanationChart explanation={result.explanation} />
           ) : null}

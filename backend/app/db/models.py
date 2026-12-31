@@ -114,6 +114,10 @@ class AnalysisHistory(Base):
         Index("ix_analysis_history_prediction", "prediction"),
         Index("ix_analysis_history_model_version", "model_version"),
         Index("ix_analysis_history_user_id", "user_id"),
+        Index("ix_analysis_history_analysis_type", "analysis_type"),
+        Index("ix_analysis_history_batch_id", "batch_id"),
+        Index("ix_analysis_history_user_created_id", "user_id", "created_at", "id"),
+        Index("ix_analysis_history_user_type_created", "user_id", "analysis_type", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -126,6 +130,9 @@ class AnalysisHistory(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
+    analysis_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    batch_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     statement: Mapped[str] = mapped_column(Text, nullable=False)
     prediction: Mapped[str] = mapped_column(String(16), nullable=False)
     true_probability: Mapped[float] = mapped_column(Float, nullable=False)
@@ -208,6 +215,10 @@ class FactCheckReport(Base):
         Index("ix_fact_check_reports_user_id", "user_id"),
         Index("ix_fact_check_reports_created_at", "created_at"),
         Index("ix_fact_check_reports_overall_verdict", "overall_verdict"),
+        Index("ix_fact_check_reports_analysis_type", "analysis_type"),
+        Index("ix_fact_check_reports_batch_id", "batch_id"),
+        Index("ix_fact_check_reports_user_created_id", "user_id", "created_at", "id"),
+        Index("ix_fact_check_reports_user_type_created", "user_id", "analysis_type", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -220,6 +231,9 @@ class FactCheckReport(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
+    analysis_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    batch_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     input_text: Mapped[str] = mapped_column(Text, nullable=False)
     overall_verdict: Mapped[str] = mapped_column(String(32), nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
@@ -232,6 +246,10 @@ class FactCheckReport(Base):
     limitations: Mapped[list[str]] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"),
         nullable=False,
+    )
+    coverage_metadata: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

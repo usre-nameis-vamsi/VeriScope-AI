@@ -8,8 +8,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Create a dedicated unprivileged runtime user
-RUN groupadd --system veriscope \
+# Patch base OS packages and create a dedicated unprivileged runtime user
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system veriscope \
     && useradd --system --gid veriscope --create-home veriscope
 
 # Install runtime ML and backend dependencies first for layer caching

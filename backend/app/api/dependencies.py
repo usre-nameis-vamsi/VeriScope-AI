@@ -101,7 +101,10 @@ def get_optional_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_BEARER_SCHEME),
 ) -> User | None:
     """Return authenticated User if Bearer header is present; None for anonymous requests."""
+    raw_auth = request.headers.get("authorization")
     if credentials is None:
+        if raw_auth is not None and raw_auth.strip():
+            raise _unauthorized("Invalid authorization scheme. Expected Bearer token.")
         return None
 
     user_id, payload = _decode_and_check_revocation(credentials, request)

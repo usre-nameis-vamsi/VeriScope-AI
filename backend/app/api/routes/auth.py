@@ -271,11 +271,21 @@ def authenticate_with_google(
                 client_id=settings.google_client_id,
             )
         else:
+            effective_redirect = settings.google_redirect_uri or ""
+            if payload.redirect_uri and settings.google_redirect_uri:
+                if payload.redirect_uri.strip().rstrip("/") != settings.google_redirect_uri.strip().rstrip("/"):
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail="OAuth redirect_uri does not match the configured server redirect URI.",
+                    )
+                effective_redirect = settings.google_redirect_uri
+            elif payload.redirect_uri:
+                effective_redirect = payload.redirect_uri
             identity = exchange_google_auth_code(
                 payload.code or "",
                 client_id=settings.google_client_id,
                 client_secret=settings.google_client_secret or "",
-                redirect_uri=payload.redirect_uri or settings.google_redirect_uri or "",
+                redirect_uri=effective_redirect,
             )
     except GoogleAuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc

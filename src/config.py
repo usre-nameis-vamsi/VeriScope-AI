@@ -28,7 +28,7 @@ class InferenceConfig:
     """Configuration governing VeriScopePredictor behavior."""
 
     model_dir: Path = DEFAULT_MODEL_DIR
-    abstention_threshold: float = 0.55
+    abstention_threshold: float = 0.60
     default_top_n_features: int = 8
     min_statement_length: int = 1
     max_statement_length: int = 10000

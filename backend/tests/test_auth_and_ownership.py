@@ -32,6 +32,7 @@ def auth_env(tmp_path: Path):
         jwt_secret_configured=True,
         jwt_algorithm="HS256",
         jwt_access_token_expire_minutes=60,
+        rate_limit_fact_check_batch_max=20,
     )
     app = create_app(settings)
     with TestClient(app) as client:
@@ -327,3 +328,80 @@ def test_ownership_isolation_predictions_and_anonymous_policy(auth_env) -> None:
     finally:
         session.close()
         manager.dispose()
+
+
+def test_phase852_fact_check_anonymous_and_token_authorization_policy(auth_env) -> None:
+    client, _, settings = auth_env
+    _, headers_a = _register_and_headers(
+        client,
+        full_name="Policy Owner",
+        email="policy.a@example.com",
+    )
+    _, headers_b = _register_and_headers(
+        client,
+        full_name="Other User",
+        email="policy.b@example.com",
+    )
+
+    # 1. Anonymous analyze and batch are allowed without persistence and never attributed to a user
+    anon_fc = client.post(
+        "/api/v1/fact-check/analyze",
+        json={"text": "The Earth revolves around the Sun.", "include_ml_comparison": False},
+    )
+    assert anon_fc.status_code == 200
+    assert anon_fc.json()["persisted"] is False
+    assert anon_fc.json()["user_id"] is None
+
+    anon_batch = client.post(
+        "/api/v1/fact-check/batch",
+        json={"items": ["The Earth is flat."], "include_ml_comparison": False},
+    )
+    assert anon_batch.status_code == 200
+    assert anon_batch.json()["persisted_count"] == 0
+
+    # 2. Private history & deletion routes block anonymous access
+    assert client.get("/api/v1/fact-check/history").status_code == 401
+    fake_id = str(uuid.uuid4())
+    assert client.get(f"/api/v1/fact-check/history/{fake_id}").status_code == 401
+    assert client.delete(f"/api/v1/fact-check/history/{fake_id}").status_code == 401
+
+    # 3. Invalid scheme, invalid JWT, and expired JWT are always rejected with 401 (even on public analyze/batch)
+    expired_payload = {
+        "sub": str(uuid.uuid4()),
+        "jti": str(uuid.uuid4()),
+        "tv": 1,
+        "exp": datetime.now(timezone.utc) - timedelta(minutes=5),
+    }
+    expired_jwt = jwt.encode(
+        expired_payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm
+    )
+    for bad_hdrs in (
+        {"Authorization": "Token not-bearer"},
+        {"Authorization": "Bearer invalid.jwt.value"},
+        {"Authorization": f"Bearer {expired_jwt}"},
+    ):
+        assert client.post(
+            "/api/v1/fact-check/analyze",
+            headers=bad_hdrs,
+            json={"text": "The Earth revolves around the Sun."},
+        ).status_code == 401
+        assert client.post(
+            "/api/v1/fact-check/batch",
+            headers=bad_hdrs,
+            json={"items": ["The Earth is flat."]},
+        ).status_code == 401
+        assert client.get("/api/v1/fact-check/history", headers=bad_hdrs).status_code == 401
+
+    # 4. Cross-user report access and deletion return 404, preserving owner's record
+    saved = client.post(
+        "/api/v1/fact-check/analyze",
+        headers=headers_a,
+        json={"text": "The Earth is flat.", "include_ml_comparison": False},
+    )
+    assert saved.status_code == 200
+    report_id = saved.json()["report_id"]
+    assert report_id is not None
+
+    assert client.get(f"/api/v1/fact-check/history/{report_id}", headers=headers_b).status_code == 404
+    assert client.delete(f"/api/v1/fact-check/history/{report_id}", headers=headers_b).status_code == 404
+    assert client.get(f"/api/v1/fact-check/history/{report_id}", headers=headers_a).status_code == 200

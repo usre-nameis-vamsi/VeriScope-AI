@@ -150,3 +150,68 @@ def test_frozen_model_and_legacy_files_unchanged() -> None:
     assert meta["readiness_status"]["production_validated"] is False
     assert round(meta["test_evaluation"]["accuracy"], 4) == 0.6376
     assert round(meta["test_evaluation"]["macro_f1"], 4) == 0.6332
+
+
+def test_default_threshold_060_handles_seawater_and_scientific_borderline_claims() -> None:
+    predictor = VeriScopePredictor()
+    assert predictor.config.abstention_threshold == pytest.approx(0.60, abs=1e-9)
+
+    seawater_stmt = (
+        "Scientists have confirmed that drinking ordinary seawater provides more "
+        "hydration than drinking fresh water."
+    )
+    # Default 0.60 abstains on the borderline ~57.8% prediction rather than returning TRUE or FALSE
+    sea_default = predictor.predict(seawater_stmt)
+    assert sea_default.status == "abstained"
+    assert sea_default.prediction == "UNCERTAIN"
+    assert sea_default.abstained is True
+    assert sea_default.probabilities is not None
+    assert sea_default.probabilities.TRUE == pytest.approx(0.577881, abs=1e-4)
+    assert sea_default.probabilities.FALSE == pytest.approx(0.422119, abs=1e-4)
+    assert sea_default.confidence is not None and sea_default.confidence < 0.60
+    assert "0.6000" in (sea_default.abstention_reason or "")
+    assert sea_default.explanation.vocabulary_coverage is not None
+    assert sea_default.explanation.vocabulary_coverage.is_low_coverage is True
+    assert sea_default.explanation.vocabulary_coverage.oov_terms == ["seawater", "hydration"]
+
+    # User-configurable lower threshold remains preserved
+    sea_explicit_low = predictor.predict(seawater_stmt, abstention_threshold=0.55)
+    assert sea_explicit_low.status == "classified"
+    assert sea_explicit_low.prediction == "TRUE"
+
+    # Vocabulary coverage stays available even when local feature contributions are omitted
+    sea_no_exp = predictor.predict(seawater_stmt, include_explanation=False)
+    assert sea_no_exp.explanation.status == "omitted"
+    assert sea_no_exp.explanation.vocabulary_coverage is not None
+    assert sea_no_exp.explanation.vocabulary_coverage.oov_terms == ["seawater", "hydration"]
+
+    # Genuine and fabricated scientific claims remain UNCERTAIN under 0.60 (never forced to FALSE)
+    science_claims = [
+        "Vaccines protect people against infectious diseases such as measles and polio.",
+        "Antibiotics treat bacterial infections but do not cure viral infections like the common cold.",
+        "Medical researchers proved that drinking bleach cures viral infections safely.",
+    ]
+    for claim in science_claims:
+        res = predictor.predict(claim)
+        assert res.status == "abstained"
+        assert res.prediction == "UNCERTAIN"
+        assert res.abstained is True
+        assert res.explanation.vocabulary_coverage is not None
+        assert res.explanation.vocabulary_coverage.is_low_coverage is True
+
+    # High-confidence political-domain statements continue classifying as TRUE / FALSE
+    pol_true = predictor.predict(
+        "Barack Obama is only the second Democrat in the last 75 years to win Ohio twice with more than 50 percent of the vote."
+    )
+    assert pol_true.status == "classified"
+    assert pol_true.prediction == "TRUE"
+    assert pol_true.confidence is not None and pol_true.confidence >= 0.60
+    assert pol_true.explanation.vocabulary_coverage is not None
+    assert pol_true.explanation.vocabulary_coverage.is_low_coverage is False
+
+    pol_false = predictor.predict(
+        "The new health care law will cut $500 billion from Medicare. That will hurt the quality of our care."
+    )
+    assert pol_false.status == "classified"
+    assert pol_false.prediction == "FALSE"
+    assert pol_false.confidence is not None and pol_false.confidence >= 0.60

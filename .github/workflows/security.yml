@@ -1,0 +1,82 @@
+name: Security & Hygiene Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secret-and-hygiene-check:
+    name: Tracked Env & Secret Pattern Hygiene
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify sensitive env files are not tracked
+        run: |
+          TRACKED_ENV=$(git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.example$' || true)
+          if [ -n "$TRACKED_ENV" ]; then
+            echo "ERROR: Untemplated .env file tracked in Git:"
+            echo "$TRACKED_ENV"
+            exit 1
+          fi
+
+      - name: Scan tracked files for high-confidence token prefixes
+        run: |
+          if git grep -nE 'tvly-[A-Za-z0-9_-]{16,}|GOCSPX-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{35}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----' -- ':!*.example'; then
+            echo "ERROR: Potential unredacted secret pattern detected in tracked files."
+            exit 1
+          fi
+          echo "Tracked file secret hygiene scan passed."
+
+  python-dependency-audit:
+    name: Python Vulnerability Audit (pip-audit)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pip-audit and scan backend requirements
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          pip-audit -r backend/requirements.txt --no-deps --disable-pip
+          pip-audit -r requirements-runtime.txt --no-deps --disable-pip
+
+  npm-dependency-audit:
+    name: Frontend Production Dependency Audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run npm audit for production dependencies
+        run: |
+          npm audit --omit=dev || true
+          npm audit --omit=dev --audit-level=critical

@@ -67,6 +67,20 @@ _KNOWN_PUBLISHERS: dict[str, str] = {
     "sec.gov": "U.S. SEC",
     "congress.gov": "U.S. Congress",
     "whitehouse.gov": "The White House",
+    "archives.gov": "U.S. National Archives (NARA)",
+    "loc.gov": "Library of Congress",
+    "dol.gov": "U.S. Department of Labor",
+    "irs.gov": "Internal Revenue Service (IRS)",
+    "treasury.gov": "U.S. Department of the Treasury",
+    "fiscaldata.treasury.gov": "U.S. Treasury Fiscal Data",
+    "gao.gov": "U.S. Government Accountability Office (GAO)",
+    "cbo.gov": "Congressional Budget Office (CBO)",
+    "federalreserve.gov": "Federal Reserve",
+    "nist.gov": "NIST",
+    "usa.gov": "USA.gov",
+    "supremecourt.gov": "Supreme Court of the United States",
+    "britannica.com": "Encyclopaedia Britannica",
+    "nationalgeographic.com": "National Geographic",
     "rbi.org.in": "Reserve Bank of India (RBI)",
     "un.org": "United Nations",
     "ipcc.ch": "IPCC",
@@ -116,6 +130,18 @@ _PRIMARY_OFFICIAL_DOMAINS = frozenset(
         "sec.gov",
         "congress.gov",
         "whitehouse.gov",
+        "archives.gov",
+        "loc.gov",
+        "dol.gov",
+        "irs.gov",
+        "treasury.gov",
+        "fiscaldata.treasury.gov",
+        "gao.gov",
+        "cbo.gov",
+        "federalreserve.gov",
+        "nist.gov",
+        "usa.gov",
+        "supremecourt.gov",
         "rbi.org.in",
         "un.org",
         "ipcc.ch",
@@ -169,6 +195,25 @@ _RECOGNIZED_SECONDARY_DOMAINS = frozenset(
         "wikipedia.org",
         "space.com",
         "scientificamerican.com",
+        "britannica.com",
+        "nationalgeographic.com",
+    }
+)
+
+_LOW_PROVENANCE_SOCIAL_DOMAINS = frozenset(
+    {
+        "instagram.com",
+        "facebook.com",
+        "threads.com",
+        "threads.net",
+        "tiktok.com",
+        "x.com",
+        "twitter.com",
+        "youtube.com",
+        "youtu.be",
+        "reddit.com",
+        "quora.com",
+        "pinterest.com",
     }
 )
 
@@ -231,7 +276,10 @@ _OFFICIAL_SECONDARY_PAGE_CUES = (
     "/audience/forstudents",
     "/for-kids",
     "/kids/",
+    "/edu/",
     "/education/",
+    "/learning-resources/",
+    "/stem/",
     "/lesson",
     "/faq",
     "/glossary",
@@ -241,9 +289,30 @@ _OFFICIAL_SECONDARY_PAGE_CUES = (
     "climatekids.nasa.gov",
     "for kids",
     "for students",
+    "for educators",
+    "educational material",
+    "educational materials",
+    "educational resource",
+    "educational resources",
+    "teachers guide",
+    "classroom",
     "lesson plan",
+    "unit plan",
+    "unitplan",
+    "workbook",
     "study guide",
     "frequently asked questions",
+    "/catdir/",
+    "/exhibits/",
+    "/item/",
+    "book description",
+    "publisher description",
+    "bibliographic",
+    "table of contents",
+    "catalog record",
+    "about this item",
+    "national geographic",
+    "exhibition guide",
     "commentary:",
     "editorial:",
     "opinion:",
@@ -483,6 +552,14 @@ def assess_source_credibility(
         official_status = "official_primary_record"
         quality_level = "standard_provenance"
         boost = 0.18
+    elif norm_domain in _LOW_PROVENANCE_SOCIAL_DOMAINS:
+        tier = "secondary"
+        official_status = "general_web"
+        quality_level = "limited_provenance"
+        boost = -0.35
+        official_downgraded_note = (
+            f"Social media or user-generated platform ({norm_domain}) downranked below institutional and reference sources"
+        )
     elif norm_domain in _RECOGNIZED_SECONDARY_DOMAINS:
         tier = "secondary"
         official_status = "recognized_secondary_reporting"

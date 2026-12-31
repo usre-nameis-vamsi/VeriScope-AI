@@ -57,6 +57,9 @@ class HistorySummaryItem(BaseModel):
 
     id: uuid.UUID
     user_id: uuid.UUID | None = None
+    analysis_type: str | None = None
+    batch_id: uuid.UUID | None = None
+    batch_index: int | None = None
     statement: str
     prediction: Literal["TRUE", "FALSE", "UNCERTAIN"]
     true_probability: float
@@ -76,6 +79,9 @@ class HistoryDetailResponse(BaseModel):
 
     id: uuid.UUID
     user_id: uuid.UUID | None = None
+    analysis_type: str | None = None
+    batch_id: uuid.UUID | None = None
+    batch_index: int | None = None
     statement: str
     prediction: Literal["TRUE", "FALSE", "UNCERTAIN"]
     true_probability: float

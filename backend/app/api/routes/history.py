@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import uuid
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -40,6 +41,18 @@ def list_analysis_history(
     prediction: str | None = Query(
         default=None, description="Optional filter by prediction outcome (TRUE, FALSE, UNCERTAIN)."
     ),
+    analysis_type: str | None = Query(
+        default=None, max_length=32, description="Optional filter by analysis type (ml_single, ml_batch, legacy)."
+    ),
+    search: str | None = Query(
+        default=None, max_length=200, description="Optional case-insensitive statement search query."
+    ),
+    date_from: datetime | None = Query(
+        default=None, description="Optional ISO timestamp lower bound."
+    ),
+    date_to: datetime | None = Query(
+        default=None, description="Optional ISO timestamp upper bound."
+    ),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> HistoryListResponse:
@@ -60,11 +73,18 @@ def list_analysis_history(
         offset=offset,
         prediction=normalized_prediction,
         user_id=current_user.id,
+        analysis_type=analysis_type,
+        search=search,
+        date_from=date_from,
+        date_to=date_to,
     )
     items = [
         HistorySummaryItem(
             id=rec.id,
             user_id=rec.user_id,
+            analysis_type=rec.analysis_type,
+            batch_id=rec.batch_id,
+            batch_index=rec.batch_index,
             statement=rec.statement,
             prediction=rec.prediction,  # type: ignore[arg-type]
             true_probability=rec.true_probability,
@@ -114,6 +134,9 @@ def get_analysis_detail(
     return HistoryDetailResponse(
         id=record.id,
         user_id=record.user_id,
+        analysis_type=record.analysis_type,
+        batch_id=record.batch_id,
+        batch_index=record.batch_index,
         statement=record.statement,
         prediction=record.prediction,  # type: ignore[arg-type]
         true_probability=record.true_probability,

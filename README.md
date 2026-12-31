@@ -1,23 +1,29 @@
-# VeriScope AI
+# VeriScope AI — Intelligent Fake News & Misinformation Detection Platform
 
-**Intelligent Fake News & Misinformation Detection Platform**
+**Detect Misinformation. Verify with Evidence. Build Trust.**
 
-VeriScope AI is a full-stack misinformation analysis and evidence verification platform evolved from an introductory LIAR benchmark fake-news classifier into a modular machine-learning, explainable AI (XAI), evidence-retrieval, FastAPI, PostgreSQL, and React + TypeScript application.
+VeriScope AI is a full-stack misinformation analysis platform that cleanly separates **statistical ML linguistic pattern classification** (a frozen TF-IDF + Logistic Regression baseline trained on the LIAR dataset) from **external evidence-based fact-checking** (claim extraction, claim-aware authoritative retrieval, provenance classification, subject-predicate & numeric reasoning, and citation transparency).
 
-> **Responsible AI Notice:** The ML baseline classifier detects statistical linguistic correlations learned from the 2007–2016 PolitiFact LIAR dataset and **does not establish factual truth**. Use the separate Fact-Checking & Evidence engine to inspect external primary and secondary sources.
+> [!IMPORTANT]
+> **Responsible AI Boundary:** The machine-learning classifier analyzes *linguistic style patterns* learned from 2007–2016 LIAR political statements (`1.0.0-logreg-c0.5-balanced`, default abstention threshold `0.60`) and **never verifies factual truth**. Independent factual verification belongs exclusively to the separate Evidence Fact-Checking pipeline and primary-source review.
 
 ---
 
 ## Key Features
 
-- **Frozen Linguistic Classification Pipeline (`src/`):** Deterministic Unicode text preprocessing, TF-IDF vectorization (unigrams + bigrams, 25,000 features), calibrated Logistic Regression (`C=0.5`, `class_weight="balanced"`), and confidence-based `UNCERTAIN` abstention (`default threshold: 0.55`).
-- **Local Explainable AI (`src/explainability/`):** Transparent coefficient × TF-IDF feature-contribution breakdowns showing positive (`TRUE`-pushing) and negative (`FALSE`-pushing) lexical signals plus intercept and numerical decision score identity.
-- **Evidence Retrieval & Intelligent Fact-Checking (`backend/app/services/evidence/`):** Claim extraction, claim-aware search retrieval (Tavily, Serper, or explicit `mock` mode), domain normalization, publisher independence tracking, primary- vs. secondary-source document classification, comparative/negation-aware stance analysis, and transparent verdict aggregation.
-- **Authenticated User Workspace (`backend/` + `frontend/`):**
-  - Argon2id password hashing and HS256 JWT Bearer authentication with DB-backed `token_version` session invalidation on password change.
-  - Optional Google OAuth 2.0 / Google Identity Services sign-in without overwriting customized user profiles.
-  - Persistent PostgreSQL-backed user profiles, multipart binary avatar storage (`PNG`/`JPEG`/`WEBP`/`GIF` up to 2 MB), analysis history, fact-check report history, user feedback, and support notes.
-- **Production-Ready Containerization:** Multi-stage backend (`python:3.12-slim`) and frontend (`node:20-alpine` -> `nginx:1.27-alpine`) Dockerfiles with `/health`, `/ready`, security headers, and both bundled-DB and external-DB Compose workflows.
+- **ML Detection Workspace (`/dashboard`)**: Single-statement linguistic prediction (`TRUE` / `FALSE` / `UNCERTAIN` below `0.60` confidence), per-feature local TF-IDF × coefficient waterfall explanations, OOV vocabulary coverage warnings, and a direct handoff button to **Verify with Evidence**.
+- **Dual-Mode Batch Workspace (`/batch`)**:
+  - **Mode A — ML Linguistic Batch**: Fast frozen linear classification across up to 20 statements with configurable abstention threshold.
+  - **Mode B — Evidence Verification Batch**: Multi-claim external retrieval with bounded concurrency, SSRF URL validation, safe citation link rendering, and explicit separation of ML vs. evidence results.
+- **Evidence Fact-Check Engine (`/fact-check`)**:
+  - Conservative sentence/clause claim extraction with omitted-claim coverage tracking (`complete`, `partial_support_incomplete`, `incomplete_coverage`).
+  - Claim-aware retrieval via Tavily (with Serper/mock fallbacks), SSRF IP/scheme filtering, response size caps (`2 MB`), single-flight deduplication, and privacy-scoped TTL caching.
+  - Provenance-aware classification (`SUPPORTING`, `CONTRADICTING`, `NEUTRAL`, `INSUFFICIENT_INFORMATION`) handling negations, historical vs. current beliefs, comparative polarity, subject-predicate alignment (e.g., rotation vs. revolution), zero-quantity contradictions, and syndicated source independence.
+- **PostgreSQL Persistence & User Accounts**:
+  - JWT authentication (`HS256`) + Argon2id password hashing + token version revocation + optional Google Identity Services / OAuth login.
+  - Isolated per-user ML history (`analysis_history`), feedback (`analysis_feedback`), saved fact-check reports (`fact_check_reports`, `extracted_claims`, `retrieved_evidence`, `evidence_assessments`), PostgreSQL binary avatar uploads, and support notes (`support_notes`).
+  - Production default (`PERSIST_ANONYMOUS_PREDICTIONS=false`) prevents unauthenticated traffic from growing database tables.
+- **Security Hardening**: Process-local bounded sliding-window rate limiting with `Retry-After` headers, trusted-proxy `X-Forwarded-For` parsing, `TrustedHostMiddleware`, request body size caps (`413`), Nginx CSP/HSTS-ready security headers, and strict XSS-safe URL scheme checks on frontend citation links.
 
 ---
 
@@ -25,64 +31,46 @@ VeriScope AI is a full-stack misinformation analysis and evidence verification p
 
 | Layer | Technologies |
 | --- | --- |
-| **ML & NLP** | Python 3.12, scikit-learn 1.10, NumPy, Pandas, SciPy, Joblib, NLTK, Matplotlib, Seaborn |
-| **Backend API** | FastAPI, Uvicorn, Pydantic v2, PyJWT, `argon2-cffi`, `google-auth`, `python-multipart` |
-| **Database & Migrations** | PostgreSQL 16, SQLAlchemy 2.x, Alembic, `psycopg` 3 |
-| **Frontend** | React 18, TypeScript, Vite 6, Tailwind CSS 3, React Router 6, Axios, Recharts, Lucide Icons |
-| **Testing & Quality** | `pytest` (backend & ML), Vitest + Testing Library (frontend), ESLint, TypeScript `tsc -b` |
-| **Deployment** | Docker, Docker Compose, Nginx reverse proxy |
+| **Machine Learning & XAI** | Python 3.12, Scikit-learn (`1.10.0`), NumPy, Pandas, SciPy, Joblib, NLTK |
+| **Backend API & Auth** | FastAPI (`0.168.3`), Starlette, Uvicorn, Pydantic (`2.14.4`), PyJWT (`2.15.1`), Argon2-cffi (`25.1.0`), Google Auth |
+| **Database & Migrations** | PostgreSQL 16, SQLAlchemy (`2.1.10`), Alembic (`1.20.1`, revisions `0001`–`0008`), `psycopg[binary]` (`3.3.10`) |
+| **Evidence Retrieval** | Tavily Search API (server-side), custom SSRF guard, bounded in-memory TTL cache |
+| **Frontend SPA** | React (`18.3.1`), TypeScript (`~5.6.2`), Vite (`6.0.5`), Tailwind CSS, React Router, Axios, Recharts, Lucide Icons |
+| **Containerization & Proxy** | Docker, Docker Compose, Nginx `1.27-alpine` |
+| **Testing & CI** | Pytest (`9.2.0`), Vitest (`2.1.8`), React Testing Library, ESLint, GitHub Actions CI & Security workflows |
 
 ---
 
-## Architecture
+## Architecture Overview
 
-```text
-Fake_News_Detection-master/
-├── src/                        # ML pipeline: preprocessing, TF-IDF, models, evaluation, XAI, predictor
-├── models/binary_baseline/     # Frozen Phase 1.4 model artifact (model.joblib) & metadata.json
-├── data/
-│   ├── processed/              # Cleaned leak-free LIAR splits (train_clean.csv, validation_clean.csv, test_clean.csv)
-│   └── reports/                # Dataset audit, duplicate analysis, and error-analysis JSON/CSV reports
-├── liar_dataset/               # Original LIAR TSV benchmark files (preserved untouched)
-├── backend/
-│   ├── alembic/                # Non-destructive PostgreSQL schema migrations (0001 -> 0006)
-│   ├── app/
-│   │   ├── api/routes/         # Versioned /api/v1 endpoints (auth, users, predict, fact_check, history, support, model, health)
-│   │   ├── core/               # Settings, structured logging, security/JWT, centralized exception handlers
-│   │   ├── db/                 # SQLAlchemy engine, ORM models, repository layer
-│   │   ├── schemas/            # Pydantic request/response contracts
-│   │   └── services/           # Inference service, Google OAuth verification, evidence retrieval & analysis
-│   ├── tests/                  # FastAPI, DB, ownership, fact-check, profile, and production-readiness tests
-│   └── Dockerfile
-├── frontend/
-│   ├── src/
-│   │   ├── api/                # Axios API client & asset URL resolution
-│   │   ├── components/         # Navbar, Sidebar, ProfileDropdown, UserAvatar, AuthSplitLayout, charts & cards
-│   │   ├── context/            # AuthContext session management
-│   │   ├── pages/              # Landing, Dashboard, Batch, Fact Check, History, Model Info, Profile, Help, Auth
-│   │   └── test/               # Vitest + React Testing Library suites
-│   ├── nginx.conf              # Same-origin /api/ reverse proxy & SPA fallback
-│   └── Dockerfile
-├── docs/                       # Dataset, ML foundation, error analysis, explainability, and deployment docs
-├── images/                     # Phase 1, Phase 1.5, and Phase 1.6 ML evaluation & XAI visualizations
-├── scripts/                    # Dataset reconstruction, training, error analysis, and CLI explanation scripts
-├── tests/                      # Core ML, dataset reconstruction, explainer, and predictor unit tests
-├── docker-compose.yml          # Full stack with bundled PostgreSQL container
-└── docker-compose.external-db.yml  # Override connecting containerized backend to host PostgreSQL
+```mermaid
+flowchart LR
+    U[Browser / Client] -->|HTTPS / Port 8080| NGX[Nginx 1.27 Reverse Proxy + React SPA]
+    NGX -->|Static Assets & CSP Headers| UI[Route-Lazy React + TS Frontend]
+    NGX -->|/api/v1/*| API[FastAPI Backend :8000]
+    API --> MW[Security Headers, TrustedHost & Rate Limiters]
+    MW --> ML[Frozen TF-IDF + LogReg Pipeline + Local XAI]
+    MW --> EV[Evidence Engine: Claim Extractor, Retriever, Analyzer]
+    EV -->|SSRF-Guarded HTTPS| TAV[Tavily Search API]
+    API -->|SQLAlchemy + Alembic| PG[(PostgreSQL 16 / veriscope_db)]
 ```
 
-### Frozen ML Model Summary
+Detailed system diagrams, frozen ML evaluation summary, request lifecycles, and caching/rate-limiting trade-offs live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-- **Dataset Source:** LIAR Benchmark Dataset (William Yang Wang, ACL 2017) — `true`/`mostly-true`/`half-true` mapped to `TRUE`; `barely-true`/`false`/`pants-fire` mapped to `FALSE` (`train_clean.csv`: 10,231 rows; `validation_clean.csv`: 1,284 rows; `test_clean.csv`: 1,283 rows).
-- **Selected Model (`models/binary_baseline/model.joblib`):** `logreg_c0.5_balanced_sub` (TF-IDF unigrams/bigrams + Logistic Regression).
-- **Frozen Model SHA-256:** `A733048A109679D3F615A8C4BF317C5FE41B4D64D2AEA2CA2DDEB41DDF6D60A0`
-- **Held-Out Test Metrics (from `models/binary_baseline/metadata.json`, evaluated once):**
-  - Accuracy: `0.6376`
-  - Macro F1: `0.6332`
-  - Weighted F1: `0.6385`
-  - ROC-AUC: `0.6781`
+---
 
-Further technical reports live in [docs/DATASET_METHODOLOGY.md](docs/DATASET_METHODOLOGY.md), [docs/ML_FOUNDATION.md](docs/ML_FOUNDATION.md), [docs/ERROR_ANALYSIS.md](docs/ERROR_ANALYSIS.md), [docs/EXPLAINABILITY.md](docs/EXPLAINABILITY.md), and [docs/PRODUCTION_DEPLOYMENT.md](docs/PRODUCTION_DEPLOYMENT.md).
+## Frozen ML Baseline Summary
+
+| Attribute | Value |
+| --- | --- |
+| **Artifact Path** | `models/binary_baseline/model.joblib` |
+| **Model Version** | `1.0.0-logreg-c0.5-balanced` |
+| **Default Abstention Threshold** | `0.60` (`predict_proba` below `0.60` returns `UNCERTAIN`) |
+| **Training Dataset** | LIAR benchmark (`train_clean.csv` / `validation_clean.csv` / `test_clean.csv`) |
+| **Held-Out Test Metrics** | Accuracy `0.6376` · Macro F1 `0.6332` · Weighted F1 `0.6385` · ROC-AUC `0.6781` |
+| **Verification Checksum (SHA-256)** | `A733048A109679D3F615A8C4BF317C5FE41B4D64D2AEA2CA2DDEB41DDF6D60A0` |
+
+> Original Slash Mark baseline files (`DataPrep.py`, `FeatureSelection.py`, `classifier.py`, `prediction.py`, `front.py`, `final-fnd.ipynb`, `liar_dataset/`, `train.csv`, `test.csv`, `valid.csv`) are preserved intact in the repository. See [docs/ML_FOUNDATION.md](docs/ML_FOUNDATION.md), [docs/ERROR_ANALYSIS.md](docs/ERROR_ANALYSIS.md), and [docs/EXPLAINABILITY.md](docs/EXPLAINABILITY.md).
 
 ---
 
@@ -90,39 +78,35 @@ Further technical reports live in [docs/DATASET_METHODOLOGY.md](docs/DATASET_MET
 
 ### Prerequisites
 
-- Python **3.12+**
-- Node.js **20+** & npm
-- PostgreSQL **16+** (running locally with database `veriscope_db` created)
+- **Python 3.12+**
+- **Node.js 20+** and npm
+- **PostgreSQL 16+** (with an existing `veriscope_db` database for local host runs)
 
-### 1. Python Virtual Environment & Dependencies
+### 1. Create Python Virtual Environment & Install Dependencies
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements-dev.txt
+pip install -r requirements-dev.txt -r backend/requirements.txt
 ```
 
-*(For runtime/backend-only environments, install `backend/requirements.txt`.)*
-
-### 2. Configure Environment Files
-
-Copy the provided templates and populate local values (never commit `.env` or `backend/.env`):
+### 2. Configure Environment Files (Never Commit `.env` Files)
 
 ```powershell
 Copy-Item backend\.env.example backend\.env
 Copy-Item frontend\.env.example frontend\.env
 ```
 
-### 3. Run Database Migrations & Start FastAPI Backend
+Fill in `DATABASE_URL`, a 32+ character `JWT_SECRET_KEY`, and optionally `TAVILY_API_KEY` and `GOOGLE_CLIENT_ID`.
+
+### 3. Apply Alembic Migrations & Start FastAPI
 
 ```powershell
-cd backend
-alembic upgrade head
-cd ..
+alembic -c backend/alembic.ini upgrade head
 uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-### 4. Start React + Vite Frontend
+### 4. Start Frontend Development Server
 
 ```powershell
 cd frontend
@@ -130,123 +114,87 @@ npm ci
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173`. Interactive API docs are available at `http://127.0.0.1:8000/docs` when `VERISCOPE_ENABLE_DOCS=true`.
+Visit `http://127.0.0.1:5173`. Swagger UI is available at `http://127.0.0.1:8000/docs` when `VERISCOPE_ENABLE_DOCS=true`.
 
 ---
 
 ## Docker Setup
 
-### Option A: Full Stack with Bundled PostgreSQL Container
-
-1. Copy `.env.example` to `.env` (and optionally `backend/.env.example` to `backend/.env`) and replace placeholder secrets (`POSTGRES_PASSWORD`, `DATABASE_URL`, `JWT_SECRET_KEY`).
-2. Validate and start containers:
+### Option A: Bundled PostgreSQL Stack
 
 ```powershell
-docker compose config -q
-docker compose up -d --build
+Copy-Item .env.example .env
+# Edit .env and replace all placeholder secrets
+docker compose config --quiet
+docker compose up -d --build --wait
 ```
 
-### Option B: Containerized Backend + Frontend Against Existing Host PostgreSQL
-
-1. Set `DATABASE_URL=postgresql+psycopg://YOUR_USER:YOUR_PASSWORD@host.docker.internal:5432/veriscope_db` in `.env` (and `localhost` in `backend/.env` for host Alembic/CLI runs).
-2. Run migrations if needed, then start with the external-DB override:
+### Option B: External Host PostgreSQL (`veriscope_db`)
 
 ```powershell
-docker compose -f docker-compose.yml -f docker-compose.external-db.yml config -q
-docker compose -f docker-compose.yml -f docker-compose.external-db.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.external-db.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.external-db.yml up -d --build --wait
 ```
 
-The frontend is served via Nginx on `http://localhost:8080` (with `/api/` reverse-proxied to `backend:8000`).
+### Option C: Strict Production Overlay
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
+```
+
+The containerized application serves the React SPA + Nginx reverse proxy at `http://localhost:8080`. Full operational details, least-privilege DB role setup, backups, and TLS proxy instructions are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ---
 
 ## Environment Variables (Placeholders Only)
 
-| Variable | Scope | Example Placeholder Value | Purpose |
+| Variable | Scope | Placeholder Example | Purpose |
 | --- | --- | --- | --- |
-| `ENVIRONMENT` / `VERISCOPE_ENV` | Backend / Compose | `development` or `production` | Enables strict production security checks |
-| `LOG_LEVEL` / `VERISCOPE_LOG_LEVEL` | Backend | `INFO` | Logging verbosity |
-| `VERISCOPE_ENABLE_DOCS` | Backend | `false` (prod) / `true` (dev) | Toggle `/docs`, `/redoc`, `/openapi.json` |
-| `POSTGRES_DB` | Compose Postgres | `veriscope_db` | Bundled PostgreSQL database name |
-| `POSTGRES_USER` | Compose Postgres | `veriscope_user` | Bundled PostgreSQL username |
-| `POSTGRES_PASSWORD` | Compose Postgres | `REPLACE_WITH_STRONG_PASSWORD` | Bundled PostgreSQL password |
-| `DATABASE_URL` | Backend / Alembic | `postgresql+psycopg://USER:PASSWORD@HOST:5432/veriscope_db` | SQLAlchemy PostgreSQL connection string |
-| `RUN_MIGRATIONS` | Backend container | `true` | Run `alembic upgrade head` on startup |
-| `JWT_SECRET_KEY` | Backend | `REPLACE_WITH_64_CHAR_RANDOM_HEX_SECRET` | HS256 JWT signing secret (`>= 32` chars) |
-| `JWT_ALGORITHM` | Backend | `HS256` | JWT signing algorithm |
-| `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | Backend | `60` | Access token lifetime in minutes |
-| `EVIDENCE_SEARCH_PROVIDER` | Backend | `auto` / `tavily` / `serper` / `mock` / `disabled` | External web evidence search backend |
-| `TAVILY_API_KEY` | Backend | `REPLACE_WITH_TAVILY_API_KEY` | Tavily API credential (backend-only) |
-| `SERPER_API_KEY` | Backend | `REPLACE_WITH_SERPER_API_KEY` | Optional Serper API credential (backend-only) |
-| `CORS_ALLOWED_ORIGINS` / `VERISCOPE_CORS_ORIGINS` | Backend | `http://localhost:8080,http://127.0.0.1:5173` | Explicit comma-separated CORS allowlist |
-| `GOOGLE_CLIENT_ID` | Backend | `REPLACE_WITH_CLIENT_ID.apps.googleusercontent.com` | Google OAuth Web Client ID |
-| `GOOGLE_CLIENT_SECRET` | Backend | `REPLACE_WITH_GOOGLE_CLIENT_SECRET` | Optional auth-code flow secret |
-| `GOOGLE_REDIRECT_URI` | Backend | `http://localhost:8080/login` | Authorized Google OAuth redirect URI |
-| `VITE_API_BASE_URL` | Frontend | `/` (Docker) or `http://127.0.0.1:8000` (Vite) | API base URL used by React Axios client |
-| `FRONTEND_PORT` / `BACKEND_PORT` | Compose | `8080` / `8000` | Host port mappings |
+| `ENVIRONMENT` / `VERISCOPE_ENV` | Backend | `development` or `production` | Activates strict production startup guards |
+| `VERISCOPE_ENABLE_DOCS` | Backend | `false` (prod) / `true` (dev) | Controls `/docs`, `/redoc`, `/openapi.json` |
+| `PERSIST_ANONYMOUS_PREDICTIONS` | Backend | `false` (prod) / `true` (dev) | Prevents anonymous DB growth in production |
+| `DATABASE_URL` | Backend / Alembic | `postgresql+psycopg://USER:PASSWORD@HOST:5432/veriscope_db` | PostgreSQL connection URI |
+| `RUN_MIGRATIONS` | Backend Docker | `true` | Runs `alembic upgrade head` on container start |
+| `JWT_SECRET_KEY` | Backend | `REPLACE_WITH_64_HEX_CHARACTER_SECRET` | HS256 JWT signing key (`>= 32` chars) |
+| `CORS_ALLOWED_ORIGINS` | Backend | `http://localhost:8080,http://127.0.0.1:5173` | Explicit origin allowlist |
+| `TRUSTED_HOSTS` | Backend | `localhost,127.0.0.1,backend` | `TrustedHostMiddleware` allowlist |
+| `TRUSTED_PROXY_IPS` | Backend | `172.16.0.0/12,127.0.0.1` | Reverse proxies trusted for `X-Forwarded-For` |
+| `EVIDENCE_SEARCH_PROVIDER` | Backend | `auto` / `tavily` / `mock` / `disabled` | External evidence retrieval mode |
+| `TAVILY_API_KEY` | Backend | `REPLACE_WITH_TAVILY_API_KEY` | Server-side Tavily credential |
+| `GOOGLE_CLIENT_ID` | Backend | `REPLACE_WITH_CLIENT_ID.apps.googleusercontent.com` | Google Sign-In OAuth client ID |
+| `GOOGLE_CLIENT_SECRET` | Backend | `REPLACE_WITH_GOOGLE_CLIENT_SECRET` | Auth-code exchange secret (never in frontend) |
+| `GOOGLE_REDIRECT_URI` | Backend | `http://localhost:8080/login` | Validated redirect URI for auth-code exchange |
+| `VITE_API_BASE_URL` | Frontend build | `/` (Docker) or `http://127.0.0.1:8000` (Vite) | API base URL |
+
+See [.env.example](.env.example), [.env.production.example](.env.production.example), and [backend/.env.example](backend/.env.example) for rate-limit, concurrency, and cache tuning flags.
 
 ---
 
-## API Endpoints
+## API Overview
 
-### Health & Model Metadata
+Full request/response contracts, authentication semantics, and rate-limit headers are documented in [docs/API.md](docs/API.md). Core route groups:
 
-| Method | Path | Auth | Description |
-| --- | --- | --- | --- |
-| `GET` | `/health` & `/api/v1/health` | Public | Liveness, model load status, DB health summary |
-| `GET` | `/ready` & `/api/v1/ready` | Public | Readiness check (`503` if model or DB unavailable) |
-| `GET` | `/api/v1/model/info` | Public | Frozen ML model metadata, TF-IDF config, and frozen evaluation metrics |
-
-### Authentication & User Account Management
-
-| Method | Path | Auth | Description |
-| --- | --- | --- | --- |
-| `POST` | `/api/v1/auth/register` | Public | Create local account (Argon2id password hash) and issue JWT |
-| `POST` | `/api/v1/auth/login` | Public | Authenticate email + password and issue JWT |
-| `GET` | `/api/v1/auth/me` | Bearer JWT | Return authenticated user profile |
-| `POST` | `/api/v1/auth/logout` | Bearer JWT | Revoke current JWT ID (`jti`) |
-| `GET` | `/api/v1/auth/google/config` | Public | Non-secret Google Sign-In availability & client ID |
-| `POST` | `/api/v1/auth/google` | Public | Verify Google ID token / auth code and sign in or link account |
-| `GET` | `/api/v1/users/me` | Bearer JWT | Get authenticated user profile |
-| `PATCH` | `/api/v1/users/me` | Bearer JWT | Update `full_name`, `display_name`, `phone_number`, `avatar_url` |
-| `POST` | `/api/v1/users/me/avatar` | Bearer JWT | Upload PNG/JPEG/WEBP/GIF avatar (<= 2 MB) to PostgreSQL |
-| `DELETE` | `/api/v1/users/me/avatar` | Bearer JWT | Delete custom uploaded avatar from PostgreSQL |
-| `GET` | `/api/v1/users/{user_id}/avatar` | Public | Stream user's PostgreSQL-stored custom profile image |
-| `POST` | `/api/v1/users/me/password` | Bearer JWT | Change/set local password, increment `token_version`, rotate JWT |
-
-### ML Classification, History, Fact-Checking & Support
-
-| Method | Path | Auth | Description |
-| --- | --- | --- | --- |
-| `POST` | `/api/v1/predict` | Optional JWT | Classify statement (`TRUE` / `FALSE` / `UNCERTAIN`) + local explanation |
-| `POST` | `/api/v1/predict/batch` | Optional JWT | Batch classify up to 20 statements with per-item validation |
-| `GET` | `/api/v1/history` | Bearer JWT | Paginated user-owned ML analysis history (`?prediction=TRUE\|FALSE\|UNCERTAIN`) |
-| `GET` | `/api/v1/history/{analysis_id}` | Bearer JWT | Retrieve user-owned analysis record |
-| `DELETE` | `/api/v1/history/{analysis_id}` | Bearer JWT | Delete user-owned analysis record |
-| `POST` | `/api/v1/history/{analysis_id}/feedback` | Bearer JWT | Submit `helpful` / `not_helpful` feedback |
-| `POST` | `/api/v1/fact-check/analyze` | Optional JWT | Extract claims, retrieve web evidence, assess stance & verdict |
-| `GET` | `/api/v1/fact-check/history` | Bearer JWT | Paginated user-owned fact-check reports |
-| `GET` | `/api/v1/fact-check/history/{report_id}` | Bearer JWT | Retrieve full fact-check report |
-| `DELETE` | `/api/v1/fact-check/history/{report_id}` | Bearer JWT | Delete user-owned fact-check report |
-| `GET` | `/api/v1/support/notes` | Bearer JWT | List user's saved support notes |
-| `POST` | `/api/v1/support/notes` | Bearer JWT | Save support note to PostgreSQL |
-| `DELETE` | `/api/v1/support/notes/{note_id}` | Bearer JWT | Delete user-owned support note |
+- **Health & Model**: `GET /api/v1/health`, `GET /api/v1/ready`, `GET /api/v1/model/info`
+- **Authentication & Profile**: `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/google`, `GET /api/v1/auth/google/config`, `GET /api/v1/auth/me`, `POST /api/v1/auth/logout`, `GET|PATCH /api/v1/users/me`, `POST|DELETE /api/v1/users/me/avatar`, `GET /api/v1/users/{user_id}/avatar`, `POST /api/v1/users/me/password`
+- **ML & History**: `POST /api/v1/predict`, `POST /api/v1/predict/batch`, `GET /api/v1/history`, `GET|DELETE /api/v1/history/{analysis_id}`, `POST /api/v1/history/{analysis_id}/feedback`
+- **Fact-Check & Support**: `POST /api/v1/fact-check/analyze`, `POST /api/v1/fact-check/batch`, `GET /api/v1/fact-check/history`, `GET|DELETE /api/v1/fact-check/history/{report_id}`, `GET|POST /api/v1/support/notes`, `DELETE /api/v1/support/notes/{note_id}`
 
 ---
 
-## Testing Instructions
+## Testing & Quality Checks
 
-### Backend & ML Test Suite (`pytest`)
+### Backend & ML (`pytest`)
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -v tests backend/tests
+.\.venv\Scripts\python.exe -m pytest tests backend/tests -v
 ```
 
-### Frontend Tests, Linting & Build
+### Frontend (`vitest`, ESLint, TypeScript, Vite)
 
 ```powershell
 cd frontend
-npm test -- --run
+npx vitest run --no-file-parallelism
 npm run lint
 npx tsc -b
 npm run build
@@ -254,26 +202,15 @@ npm run build
 
 ---
 
-## Visualizations & Screenshots
+## Limitations & Security Policy
 
-### Generated ML Evaluation & Explainability Plots
-
-- Class distribution & validation/test evaluations: `images/phase1/` (`test_confusion_matrix.png`, `test_roc_curve.png`, `test_prf_comparison.png`, `validation_model_comparison.png`)
-- Phase 1.5 Error & Uncertainty Analysis: `images/phase1_5/` (`confidence_distribution.png`, `six_label_error_comparison.png`, `uncertainty_abstention_analysis.png`, `feature_importance.png`)
-- Phase 1.6 Local Explanation Waterfalls: `images/phase1_6/` (`true_prediction_explanation.png`, `false_prediction_explanation.png`, `decision_score_waterfall.png`)
-
-### Application UI Screenshots *(Placeholders — capture locally before adding to repo)*
-
-- `docs/screenshots/landing-page.png` — Landing page overview
-- `docs/screenshots/detection-workspace.png` — ML Classification & Local Feature Contribution Waterfall
-- `docs/screenshots/fact-check-evidence.png` — Claim extraction, Primary vs. Secondary sources & Evidence Verdict
-- `docs/screenshots/profile-and-security.png` — Account Profile, Avatar Upload & Password Management
+- **Domain Boundary**: The ML model was trained on historical LIAR political statements and exhibits domain shift on medical, scientific, and breaking-news topics; OOV coverage notices highlight unfamiliar phrasing.
+- **Process-Local Cache & Rate Limiting**: `BoundedRetrievalCache`, `BoundedRateLimiter`, and `TokenRevocationStore` are single-process in-memory stores with LRU bounds, designed so single-instance production deployments never require Redis. Multi-worker deployments require external shared state (e.g., Redis) for cross-worker consistency.
+- **Security Threat Model & Disclosure**: See [SECURITY.md](SECURITY.md) for security controls, SSRF/XSS/JWT design choices, and vulnerability reporting instructions.
+- **Release History**: See [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
-## Current Limitations
+## License
 
-- **Research ML Baseline Domain:** The frozen linear model was trained exclusively on 2007–2016 U.S. political claims from the LIAR dataset (`test accuracy: 0.6376`, `ROC-AUC: 0.6781`). Out-of-domain scientific, medical, or breaking-news claims rely heavily on the separate Evidence Retrieval module rather than the ML classifier.
-- **Fact-Check Coverage:** Automated evidence stance classification operates over retrieved search snippets rather than full multi-document verification and requires external search API connectivity (`TAVILY_API_KEY` or `SERPER_API_KEY`) outside `mock` mode.
-- **In-Process Logout Revocation:** While password changes revoke tokens persistently via PostgreSQL `users.token_version`, explicit `POST /api/v1/auth/logout` `jti` revocation currently uses per-process memory (`TokenRevocationStore`), suitable for single-worker deployments (multi-worker deployments should back `jti` revocation with shared storage such as Redis).
-- **Frontend Token Storage:** The React SPA stores the Bearer JWT in `localStorage` for reload persistence; production hardening should consider `HttpOnly`, `Secure`, `SameSite` cookie authentication.
+This repository preserves the existing MIT License in [LICENSE](LICENSE) (`Copyright (c) 2018 Nishit Patel`).

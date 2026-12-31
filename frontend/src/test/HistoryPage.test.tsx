@@ -180,6 +180,11 @@ describe('HistoryPage', () => {
         name: `Delete analysis ${SAMPLE_LIST.items[1].id}`,
       }),
     );
+    await user.click(
+      screen.getByRole('button', {
+        name: `Confirm delete analysis ${SAMPLE_LIST.items[1].id}`,
+      }),
+    );
     await waitFor(() => {
       expect(apiClient.deleteHistoryItem).toHaveBeenCalledWith(SAMPLE_LIST.items[1].id);
     });
@@ -327,8 +332,102 @@ describe('HistoryPage', () => {
     await user.click(
       screen.getByRole('button', { name: `Delete fact-check report ${fcList.items[0].id}` }),
     );
+    await user.click(
+      screen.getByRole('button', {
+        name: `Confirm delete fact-check report ${fcList.items[0].id}`,
+      }),
+    );
     await waitFor(() => {
       expect(apiClient.deleteFactCheckReport).toHaveBeenCalledWith(fcList.items[0].id);
+    });
+  });
+
+  it('groups batch runs cleanly, labels legacy rows without fabrication, filters by type/search, and aborts delete on cancel', async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.fetchHistory).mockResolvedValue({
+      items: [
+        {
+          id: 'b1-item-1',
+          analysis_type: 'ml_batch',
+          batch_id: 'batch-uuid-9999',
+          batch_index: 0,
+          statement: 'Batch claim one about tariffs.',
+          prediction: 'TRUE',
+          true_probability: 0.78,
+          false_probability: 0.22,
+          confidence: 0.78,
+          abstained: false,
+          abstention_reason: null,
+          model_version: '1.0.0-logreg-c0.5-balanced',
+          created_at: '2026-12-28T10:00:00Z',
+          feedback_count: 0,
+        },
+        {
+          id: 'b1-item-2',
+          analysis_type: 'ml_batch',
+          batch_id: 'batch-uuid-9999',
+          batch_index: 1,
+          statement: 'Batch claim two about Congress.',
+          prediction: 'FALSE',
+          true_probability: 0.2,
+          false_probability: 0.8,
+          confidence: 0.8,
+          abstained: false,
+          abstention_reason: null,
+          model_version: '1.0.0-logreg-c0.5-balanced',
+          created_at: '2026-12-28T10:00:00Z',
+          feedback_count: 0,
+        },
+        {
+          id: 'legacy-item-1',
+          analysis_type: null,
+          batch_id: null,
+          batch_index: null,
+          statement: 'Older pre-Phase 8.5 analysis without label.',
+          prediction: 'UNCERTAIN',
+          true_probability: 0.52,
+          false_probability: 0.48,
+          confidence: 0.52,
+          abstained: true,
+          abstention_reason: 'Below threshold',
+          model_version: '1.0.0-logreg-c0.5-balanced',
+          created_at: '2026-12-20T08:00:00Z',
+          feedback_count: 0,
+        },
+      ],
+      total: 3,
+      page: 1,
+      page_size: 10,
+      total_pages: 1,
+    });
+
+    render(
+      <MemoryRouter>
+        <HistoryPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/ML Batch Run \(2 items\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText('Legacy').length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText('Batch claim one about tariffs.')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Expand Batch/i }));
+    expect(screen.getByText('Batch claim one about tariffs.')).toBeInTheDocument();
+
+    // Cancel delete confirmation does NOT call API
+    await user.click(screen.getByRole('button', { name: 'Delete analysis legacy-item-1' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(apiClient.deleteHistoryItem).not.toHaveBeenCalled();
+
+    // Filter by analysis_type = legacy
+    await user.selectOptions(screen.getByLabelText('Filter ML analysis type'), 'legacy');
+    await waitFor(() => {
+      expect(apiClient.fetchHistory).toHaveBeenLastCalledWith({
+        page: 1,
+        pageSize: 10,
+        prediction: '',
+        analysisType: 'legacy',
+      });
     });
   });
 });

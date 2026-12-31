@@ -7,6 +7,8 @@ import type {
   DeleteAnalysisResponse,
   DeleteFactCheckReportResponse,
   DeleteSupportNoteResponse,
+  EvidenceBatchRequest,
+  EvidenceBatchResponse,
   FactCheckAnalyzeRequest,
   FactCheckHistoryListResponse,
   FactCheckReportResponse,
@@ -35,6 +37,8 @@ import type {
 } from '../types/api';
 
 export const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8000';
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+export const FACT_CHECK_TIMEOUT_MS = 60000;
 
 export function getApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_BASE_URL;
@@ -88,7 +92,7 @@ export const AUTH_TOKEN_STORAGE_KEY = 'veriscope_access_token';
 function createAxiosInstance(): AxiosInstance {
   const instance = axios.create({
     baseURL: getApiBaseUrl(),
-    timeout: 15000,
+    timeout: DEFAULT_REQUEST_TIMEOUT_MS,
     headers: {
       'Content-Type': 'application/json',
     },
@@ -126,9 +130,33 @@ function normalizeAxiosError(err: unknown): ApiClientError {
   if (err instanceof ApiClientError) {
     return err;
   }
+  if (axios.isCancel(err)) {
+    return new ApiClientError('Request was cancelled before completion.', {
+      code: 'REQUEST_CANCELLED',
+      statusCode: null,
+      isNetworkError: false,
+    });
+  }
   if (axios.isAxiosError(err)) {
     const axiosErr = err as AxiosError<ApiErrorEnvelope>;
+    if (axiosErr.code === 'ERR_CANCELED') {
+      return new ApiClientError('Request was cancelled before completion.', {
+        code: 'REQUEST_CANCELLED',
+        statusCode: null,
+        isNetworkError: false,
+      });
+    }
     if (!axiosErr.response) {
+      if (axiosErr.code === 'ECONNABORTED' || axiosErr.message?.toLowerCase().includes('timeout')) {
+        return new ApiClientError(
+          'The request timed out while waiting for the server. Live external fact-checking can take longer for multi-claim queries; please retry.',
+          {
+            code: 'REQUEST_TIMEOUT',
+            statusCode: null,
+            isNetworkError: true,
+          },
+        );
+      }
       return new ApiClientError(
         'Cannot reach the VeriScope AI backend service. Ensure the FastAPI server is running.',
         {
@@ -138,8 +166,26 @@ function normalizeAxiosError(err: unknown): ApiClientError {
         },
       );
     }
-    const { status, data } = axiosErr.response;
+    const { status, data, headers } = axiosErr.response;
     const envelope = data?.error;
+    if (status === 429) {
+      const retryRaw = headers?.['retry-after'];
+      const retryStr =
+        typeof retryRaw === 'string' && retryRaw.trim()
+          ? ` Please retry after ${retryRaw.trim()} seconds.`
+          : ' Please wait briefly before retrying.';
+      const baseMsg =
+        envelope && typeof envelope.message === 'string'
+          ? envelope.message
+          : 'Too many requests sent to VeriScope AI.';
+      const fullMsg = baseMsg.toLowerCase().includes('retry') ? baseMsg : `${baseMsg}${retryStr}`;
+      return new ApiClientError(fullMsg, {
+        code: envelope?.code ?? 'HTTP_429',
+        statusCode: 429,
+        isNetworkError: false,
+        details: envelope?.details ?? data,
+      });
+    }
     if (envelope && typeof envelope.message === 'string') {
       return new ApiClientError(envelope.message, {
         code: envelope.code ?? `HTTP_${status}`,
@@ -185,9 +231,20 @@ export async function fetchHealth(): Promise<HealthResponse> {
   }
 }
 
-export async function predictStatement(payload: PredictRequest): Promise<PredictionResponse> {
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
+
+export async function predictStatement(
+  payload: PredictRequest,
+  options?: RequestOptions,
+): Promise<PredictionResponse> {
   try {
-    const response = await httpClient.post<PredictionResponse>('/api/v1/predict', payload);
+    const response = await httpClient.post<PredictionResponse>(
+      '/api/v1/predict',
+      payload,
+      options?.signal ? { signal: options.signal } : undefined,
+    );
     const obj = assertObject(response.data, '/api/v1/predict');
     if (typeof obj.status !== 'string' || typeof obj.abstained !== 'boolean' || !obj.explanation) {
       throw new ApiClientError('Prediction response is missing required fields.', {
@@ -200,9 +257,16 @@ export async function predictStatement(payload: PredictRequest): Promise<Predict
   }
 }
 
-export async function predictBatch(payload: BatchPredictRequest): Promise<BatchPredictResponse> {
+export async function predictBatch(
+  payload: BatchPredictRequest,
+  options?: RequestOptions,
+): Promise<BatchPredictResponse> {
   try {
-    const response = await httpClient.post<BatchPredictResponse>('/api/v1/predict/batch', payload);
+    const response = await httpClient.post<BatchPredictResponse>(
+      '/api/v1/predict/batch',
+      payload,
+      options?.signal ? { signal: options.signal } : undefined,
+    );
     const obj = assertObject(response.data, '/api/v1/predict/batch');
     if (!Array.isArray(obj.results) || typeof obj.total_requested !== 'number') {
       throw new ApiClientError('Batch prediction response is missing required fields.', {
@@ -238,6 +302,10 @@ export async function fetchHistory(params: {
   page?: number;
   pageSize?: number;
   prediction?: PredictionLabel | '';
+  analysisType?: string;
+  search?: string;
+  dateFrom?: string;
+  dateTo?: string;
 } = {}): Promise<HistoryListResponse> {
   try {
     const query: Record<string, string | number> = {
@@ -246,6 +314,18 @@ export async function fetchHistory(params: {
     };
     if (params.prediction) {
       query.prediction = params.prediction;
+    }
+    if (params.analysisType) {
+      query.analysis_type = params.analysisType;
+    }
+    if (params.search && params.search.trim()) {
+      query.search = params.search.trim();
+    }
+    if (params.dateFrom) {
+      query.date_from = params.dateFrom;
+    }
+    if (params.dateTo) {
+      query.date_to = params.dateTo;
     }
     const response = await httpClient.get<HistoryListResponse>('/api/v1/history', {
       params: query,
@@ -539,11 +619,16 @@ export async function deleteSupportNote(noteId: string): Promise<DeleteSupportNo
 
 export async function analyzeFactCheck(
   payload: FactCheckAnalyzeRequest,
+  options?: RequestOptions,
 ): Promise<FactCheckReportResponse> {
   try {
     const response = await httpClient.post<FactCheckReportResponse>(
       '/api/v1/fact-check/analyze',
       payload,
+      {
+        timeout: FACT_CHECK_TIMEOUT_MS,
+        ...(options?.signal ? { signal: options.signal } : {}),
+      },
     );
     const obj = assertObject(response.data, '/api/v1/fact-check/analyze');
     if (typeof obj.overall_verdict !== 'string' || !Array.isArray(obj.claims)) {
@@ -557,10 +642,39 @@ export async function analyzeFactCheck(
   }
 }
 
+export async function analyzeFactCheckBatch(
+  payload: EvidenceBatchRequest,
+  options?: RequestOptions,
+): Promise<EvidenceBatchResponse> {
+  try {
+    const response = await httpClient.post<EvidenceBatchResponse>(
+      '/api/v1/fact-check/batch',
+      payload,
+      {
+        timeout: FACT_CHECK_TIMEOUT_MS * 2,
+        ...(options?.signal ? { signal: options.signal } : {}),
+      },
+    );
+    const obj = assertObject(response.data, '/api/v1/fact-check/batch');
+    if (!Array.isArray(obj.items) || typeof obj.total_requested !== 'number') {
+      throw new ApiClientError('Evidence batch response is missing required fields.', {
+        code: 'INVALID_RESPONSE_SHAPE',
+      });
+    }
+    return response.data;
+  } catch (err) {
+    throw normalizeAxiosError(err);
+  }
+}
+
 export async function fetchFactCheckHistory(params: {
   page?: number;
   pageSize?: number;
   verdict?: FactCheckVerdict | '';
+  analysisType?: string;
+  search?: string;
+  dateFrom?: string;
+  dateTo?: string;
 } = {}): Promise<FactCheckHistoryListResponse> {
   try {
     const query: Record<string, string | number> = {
@@ -569,6 +683,18 @@ export async function fetchFactCheckHistory(params: {
     };
     if (params.verdict) {
       query.verdict = params.verdict;
+    }
+    if (params.analysisType) {
+      query.analysis_type = params.analysisType;
+    }
+    if (params.search && params.search.trim()) {
+      query.search = params.search.trim();
+    }
+    if (params.dateFrom) {
+      query.date_from = params.dateFrom;
+    }
+    if (params.dateTo) {
+      query.date_to = params.dateTo;
     }
     const response = await httpClient.get<FactCheckHistoryListResponse>(
       '/api/v1/fact-check/history',

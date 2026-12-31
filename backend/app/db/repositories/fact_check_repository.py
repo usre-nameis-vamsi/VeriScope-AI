@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import func, select
@@ -33,9 +34,16 @@ class FactCheckRepository:
         ml_prediction_snapshot: dict[str, Any] | None,
         limitations: list[str],
         claim_assessments: list[ClaimAssessmentResult],
+        analysis_type: str | None = None,
+        batch_id: uuid.UUID | None = None,
+        batch_index: int | None = None,
+        coverage_metadata: dict[str, Any] | None = None,
     ) -> FactCheckReport:
         report = FactCheckReport(
             user_id=user_id,
+            analysis_type=analysis_type,
+            batch_id=batch_id,
+            batch_index=batch_index,
             input_text=input_text,
             overall_verdict=overall_verdict,
             summary=summary,
@@ -43,6 +51,7 @@ class FactCheckRepository:
             provider_is_mock=provider_is_mock,
             ml_prediction_snapshot=ml_prediction_snapshot,
             limitations=limitations,
+            coverage_metadata=coverage_metadata,
         )
         session.add(report)
         session.flush()
@@ -111,10 +120,26 @@ class FactCheckRepository:
         limit: int = 20,
         offset: int = 0,
         verdict: str | None = None,
+        analysis_type: str | None = None,
+        search: str | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
     ) -> tuple[list[FactCheckReport], int]:
         filters = [FactCheckReport.user_id == user_id]
         if verdict is not None:
             filters.append(FactCheckReport.overall_verdict == verdict)
+        if analysis_type is not None and analysis_type.strip():
+            norm_type = analysis_type.strip().lower()
+            if norm_type == "legacy":
+                filters.append(FactCheckReport.analysis_type.is_(None))
+            else:
+                filters.append(FactCheckReport.analysis_type == norm_type)
+        if search is not None and search.strip():
+            filters.append(FactCheckReport.input_text.ilike(f"%{search.strip()}%"))
+        if date_from is not None:
+            filters.append(FactCheckReport.created_at >= date_from)
+        if date_to is not None:
+            filters.append(FactCheckReport.created_at <= date_to)
 
         count_stmt = select(func.count()).select_from(FactCheckReport).where(*filters)
         total = int(session.scalar(count_stmt) or 0)
@@ -129,6 +154,55 @@ class FactCheckRepository:
         )
         items = list(session.scalars(rows_stmt).all())
         return items, total
+
+    @staticmethod
+    def list_reports_with_counts(
+        session: Session,
+        *,
+        user_id: uuid.UUID,
+        limit: int = 20,
+        offset: int = 0,
+        verdict: str | None = None,
+        analysis_type: str | None = None,
+        search: str | None = None,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
+    ) -> tuple[list[tuple[FactCheckReport, int]], int]:
+        """Paginate reports with scalar claim counts without hydrating ExtractedClaim rows."""
+        filters = [FactCheckReport.user_id == user_id]
+        if verdict is not None:
+            filters.append(FactCheckReport.overall_verdict == verdict)
+        if analysis_type is not None and analysis_type.strip():
+            norm_type = analysis_type.strip().lower()
+            if norm_type == "legacy":
+                filters.append(FactCheckReport.analysis_type.is_(None))
+            else:
+                filters.append(FactCheckReport.analysis_type == norm_type)
+        if search is not None and search.strip():
+            filters.append(FactCheckReport.input_text.ilike(f"%{search.strip()}%"))
+        if date_from is not None:
+            filters.append(FactCheckReport.created_at >= date_from)
+        if date_to is not None:
+            filters.append(FactCheckReport.created_at <= date_to)
+
+        count_stmt = select(func.count()).select_from(FactCheckReport).where(*filters)
+        total = int(session.scalar(count_stmt) or 0)
+
+        claim_count_subq = (
+            select(func.count(ExtractedClaim.id))
+            .where(ExtractedClaim.report_id == FactCheckReport.id)
+            .correlate(FactCheckReport)
+            .scalar_subquery()
+        )
+        rows_stmt = (
+            select(FactCheckReport, claim_count_subq)
+            .where(*filters)
+            .order_by(FactCheckReport.created_at.desc(), FactCheckReport.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        rows = [(row[0], int(row[1] or 0)) for row in session.execute(rows_stmt).all()]
+        return rows, total
 
     @staticmethod
     def get_report_by_id(

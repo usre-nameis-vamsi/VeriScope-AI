@@ -5,12 +5,20 @@ from __future__ import annotations
 import ipaddress
 import logging
 import socket
+import time
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+import threading
 from typing import Any, Literal
 from urllib.parse import urlparse
 
 import requests
+from requests.adapters import HTTPAdapter
+
+_ORIGINAL_REQUESTS_POST = requests.post
+_ORIGINAL_REQUESTS_GET = requests.get
 
 logger = logging.getLogger("veriscope.evidence.search")
 
@@ -33,6 +41,78 @@ def _is_disallowed_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> 
     )
 
 
+def validate_external_url_with_reason(
+    raw_url: str,
+    *,
+    resolve_dns: bool = False,
+) -> tuple[bool, str | None, str | None, str | None]:
+    """
+    Validate an external URL against scheme, credential, length, and SSRF rules.
+
+    Returns (is_safe, sanitized_url, publisher_domain, rejection_reason).
+    Rejection reasons are safe diagnostic codes and never contain credentials or query strings.
+    """
+    if not isinstance(raw_url, str):
+        logger.warning("Filtered external evidence URL (host=<invalid>, reason=non_string_url)")
+        return False, None, None, "non_string_url"
+
+    candidate = raw_url.strip()
+    if not candidate or len(candidate) > 2048:
+        logger.warning("Filtered external evidence URL (host=<invalid>, reason=empty_or_oversized_url)")
+        return False, None, None, "empty_or_oversized_url"
+
+    try:
+        parsed = urlparse(candidate)
+    except Exception:
+        logger.warning("Filtered external evidence URL (host=<invalid>, reason=url_parse_error)")
+        return False, None, None, "url_parse_error"
+
+    hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+    safe_host = hostname or "<empty>"
+
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"}:
+        logger.warning("Filtered external evidence URL (host=%s, reason=unsupported_scheme)", safe_host)
+        return False, None, None, "unsupported_scheme"
+    if parsed.username or parsed.password:
+        logger.warning("Filtered external evidence URL (host=%s, reason=embedded_credentials)", safe_host)
+        return False, None, None, "embedded_credentials"
+
+    if not hostname or ("." not in hostname and hostname in _DISALLOWED_HOSTNAMES):
+        logger.warning("Filtered external evidence URL (host=%s, reason=disallowed_hostname_or_empty)", safe_host)
+        return False, None, None, "disallowed_hostname_or_empty"
+    if hostname in _DISALLOWED_HOSTNAMES or any(
+        hostname.endswith(sfx) for sfx in _DISALLOWED_SUFFIXES
+    ):
+        logger.warning("Filtered external evidence URL (host=%s, reason=disallowed_hostname_or_suffix)", safe_host)
+        return False, None, None, "disallowed_hostname_or_suffix"
+
+    # Direct IP literal check
+    try:
+        ip_val = ipaddress.ip_address(hostname)
+        if _is_disallowed_ip(ip_val):
+            logger.warning("Filtered external evidence URL (host=%s, reason=disallowed_ip_address)", safe_host)
+            return False, None, None, "disallowed_ip_address"
+    except ValueError:
+        if "." not in hostname:
+            logger.warning("Filtered external evidence URL (host=%s, reason=single_label_hostname)", safe_host)
+            return False, None, None, "single_label_hostname"
+
+    if resolve_dns:
+        try:
+            infos = socket.getaddrinfo(hostname, parsed.port or (443 if scheme == "https" else 80))
+            for _, _, _, _, sockaddr in infos:
+                ip_str = sockaddr[0]
+                if _is_disallowed_ip(ipaddress.ip_address(ip_str)):
+                    logger.warning("Filtered external evidence URL (host=%s, reason=dns_resolved_disallowed_ip)", safe_host)
+                    return False, None, None, "dns_resolved_disallowed_ip"
+        except (OSError, ValueError):
+            logger.warning("Filtered external evidence URL (host=%s, reason=dns_resolution_failed)", safe_host)
+            return False, None, None, "dns_resolution_failed"
+
+    return True, candidate, hostname, None
+
+
 def validate_external_url(
     raw_url: str,
     *,
@@ -43,52 +123,29 @@ def validate_external_url(
 
     Returns (is_safe, sanitized_url, publisher_domain).
     """
-    if not isinstance(raw_url, str):
-        return False, None, None
+    ok, clean_url, domain, _ = validate_external_url_with_reason(
+        raw_url, resolve_dns=resolve_dns
+    )
+    return ok, clean_url, domain
 
-    candidate = raw_url.strip()
-    if not candidate or len(candidate) > 2048:
-        return False, None, None
 
-    try:
-        parsed = urlparse(candidate)
-    except Exception:
-        return False, None, None
+def validate_http_redirect_url(
+    redirect_location: str,
+    *,
+    resolve_dns: bool = False,
+) -> tuple[bool, str | None, str | None]:
+    """
+    Validate HTTP redirect Location targets under full SSRF protections before following.
 
-    scheme = parsed.scheme.lower()
-    if scheme not in {"http", "https"}:
-        return False, None, None
-    if parsed.username or parsed.password:
-        return False, None, None
-
-    hostname = (parsed.hostname or "").strip().lower().rstrip(".")
-    if not hostname or "." not in hostname and hostname in _DISALLOWED_HOSTNAMES:
-        return False, None, None
-    if hostname in _DISALLOWED_HOSTNAMES or any(
-        hostname.endswith(sfx) for sfx in _DISALLOWED_SUFFIXES
-    ):
-        return False, None, None
-
-    # Direct IP literal check
-    try:
-        ip_val = ipaddress.ip_address(hostname)
-        if _is_disallowed_ip(ip_val):
-            return False, None, None
-    except ValueError:
-        if "." not in hostname:
-            return False, None, None
-
-    if resolve_dns:
-        try:
-            infos = socket.getaddrinfo(hostname, parsed.port or (443 if scheme == "https" else 80))
-            for _, _, _, _, sockaddr in infos:
-                ip_str = sockaddr[0]
-                if _is_disallowed_ip(ipaddress.ip_address(ip_str)):
-                    return False, None, None
-        except (OSError, ValueError):
-            return False, None, None
-
-    return True, candidate, hostname
+    Returns (is_safe, sanitized_url, diagnostic_reason).
+    Never reveals internal IP addresses or private hostnames.
+    """
+    ok, clean_url, _domain, reason = validate_external_url_with_reason(
+        redirect_location, resolve_dns=resolve_dns
+    )
+    if not ok:
+        return False, None, reason or "redirect_blocked"
+    return True, clean_url, None
 
 
 @dataclass(frozen=True)
@@ -113,6 +170,42 @@ class SearchProviderResponse:
     status: ProviderStatus
     results: list[RawSearchResult] = field(default_factory=list)
     error_message: str | None = None
+    outbound_requests_count: int | None = None
+
+
+class _ProviderBudgetExceededError(Exception):
+    """Raised before an outbound HTTP request (including retries) if minute quota is exhausted."""
+
+
+_outbound_budget_tls = threading.local()
+
+
+@contextmanager
+def outbound_budget_scope(consume_fn: Callable[[], None] | None) -> Iterator[dict[str, int]]:
+    """
+    Track actual outbound HTTP attempts (including retries) in the current thread and
+    enforce `consume_fn` right before each external HTTP request.
+    """
+    prev = getattr(_outbound_budget_tls, "current", None)
+    state: dict[str, Any] = {"consume": consume_fn, "count": 0}
+    _outbound_budget_tls.current = state
+    try:
+        yield state  # type: ignore[misc]
+    finally:
+        _outbound_budget_tls.current = prev
+
+
+def _charge_outbound_http_attempt() -> None:
+    state = getattr(_outbound_budget_tls, "current", None)
+    if state is None:
+        return
+    consume_fn = state.get("consume")
+    if callable(consume_fn):
+        try:
+            consume_fn()
+        except Exception as exc:
+            raise _ProviderBudgetExceededError(str(exc)) from exc
+    state["count"] = int(state.get("count", 0)) + 1
 
 
 class SearchProvider(ABC):
@@ -137,6 +230,67 @@ class SearchProvider(ABC):
         Returns None when the active provider does not support domain filtering.
         """
         return None
+
+    def close(self) -> None:
+        """Release any underlying HTTP connection pools."""
+        return None
+
+
+def _build_pooled_session() -> requests.Session:
+    session = requests.Session()
+    adapter = HTTPAdapter(pool_connections=4, pool_maxsize=8)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
+
+
+def _request_with_bounded_retry(
+    session: requests.Session,
+    method: str,
+    url: str,
+    *,
+    timeout: float,
+    **kwargs: Any,
+) -> requests.Response:
+    """Execute one bounded retry only for short transient connection/429/5xx conditions."""
+    attempts = 2
+    for attempt in range(attempts):
+        _charge_outbound_http_attempt()
+        try:
+            if method == "POST" and requests.post is not _ORIGINAL_REQUESTS_POST:
+                resp = requests.post(url, timeout=timeout, allow_redirects=False, **kwargs)
+            elif method == "GET" and requests.get is not _ORIGINAL_REQUESTS_GET:
+                resp = requests.get(url, timeout=timeout, allow_redirects=False, **kwargs)
+            else:
+                resp = session.request(
+                    method,
+                    url,
+                    timeout=timeout,
+                    allow_redirects=False,
+                    **kwargs,
+                )
+        except requests.ConnectionError:
+            if attempt == 0:
+                time.sleep(0.15)
+                continue
+            raise
+
+        if attempt == 0 and resp.status_code in {429, 502, 503, 504}:
+            retry_after_raw = resp.headers.get("Retry-After")
+            delay = 0.2
+            if retry_after_raw:
+                try:
+                    parsed = float(retry_after_raw)
+                except ValueError:
+                    return resp
+                if parsed > 1.5:
+                    return resp
+                delay = max(0.05, min(1.0, parsed))
+            resp.close()
+            time.sleep(delay)
+            continue
+        return resp
+    raise requests.RequestException("Retry loop exhausted unexpectedly.")
 
 
 class UnavailableSearchProvider(SearchProvider):
@@ -309,6 +463,10 @@ class TavilySearchProvider(SearchProvider):
     def __init__(self, api_key: str, timeout_seconds: float = 8.0) -> None:
         self._api_key = api_key
         self._timeout = timeout_seconds
+        self._session = _build_pooled_session()
+
+    def close(self) -> None:
+        self._session.close()
 
     def search(self, query: str, max_results: int = 5) -> SearchProviderResponse:
         return self._run_tavily_search(query=query, max_results=max_results, include_domains=None)
@@ -355,11 +513,20 @@ class TavilySearchProvider(SearchProvider):
         if include_domains:
             request_body["include_domains"] = include_domains
         try:
-            resp = requests.post(
+            resp = _request_with_bounded_retry(
+                self._session,
+                "POST",
                 self.ENDPOINT,
                 json=request_body,
                 timeout=self._timeout,
-                allow_redirects=False,
+            )
+        except _ProviderBudgetExceededError:
+            return SearchProviderResponse(
+                provider_name=self.name,
+                is_mock=False,
+                status="rate_limited",
+                results=[],
+                error_message="Application external provider request budget reached; try again shortly.",
             )
         except requests.Timeout:
             logger.warning("Tavily search request timed out.")
@@ -391,6 +558,13 @@ class TavilySearchProvider(SearchProvider):
                 is_mock=False,
                 status="error",
                 error_message=f"External search provider returned HTTP {resp.status_code}.",
+            )
+        if len(resp.content) > 2_097_152:
+            return SearchProviderResponse(
+                provider_name=self.name,
+                is_mock=False,
+                status="error",
+                error_message="External search provider response exceeded size limit.",
             )
 
         payload = resp.json()
@@ -432,6 +606,10 @@ class SerperSearchProvider(SearchProvider):
     def __init__(self, api_key: str, timeout_seconds: float = 8.0) -> None:
         self._api_key = api_key
         self._timeout = timeout_seconds
+        self._session = _build_pooled_session()
+
+    def close(self) -> None:
+        self._session.close()
 
     def search(self, query: str, max_results: int = 5) -> SearchProviderResponse:
         return self._run_serper_search(query=query, max_results=max_results, targeted=False)
@@ -457,12 +635,21 @@ class SerperSearchProvider(SearchProvider):
         self, *, query: str, max_results: int, targeted: bool
     ) -> SearchProviderResponse:
         try:
-            resp = requests.post(
+            resp = _request_with_bounded_retry(
+                self._session,
+                "POST",
                 self.ENDPOINT,
                 headers={"X-API-KEY": self._api_key, "Content-Type": "application/json"},
                 json={"q": query, "num": max_results},
                 timeout=self._timeout,
-                allow_redirects=False,
+            )
+        except _ProviderBudgetExceededError:
+            return SearchProviderResponse(
+                provider_name=self.name,
+                is_mock=False,
+                status="rate_limited",
+                results=[],
+                error_message="Application external provider request budget reached; try again shortly.",
             )
         except requests.Timeout:
             return SearchProviderResponse(
@@ -492,6 +679,13 @@ class SerperSearchProvider(SearchProvider):
                 is_mock=False,
                 status="error",
                 error_message=f"External search provider returned HTTP {resp.status_code}.",
+            )
+        if len(resp.content) > 2_097_152:
+            return SearchProviderResponse(
+                provider_name=self.name,
+                is_mock=False,
+                status="error",
+                error_message="External search provider response exceeded size limit.",
             )
 
         payload = resp.json()
@@ -525,10 +719,16 @@ class WikipediaSearchProvider(SearchProvider):
 
     def __init__(self, timeout_seconds: float = 8.0) -> None:
         self._timeout = timeout_seconds
+        self._session = _build_pooled_session()
+
+    def close(self) -> None:
+        self._session.close()
 
     def search(self, query: str, max_results: int = 5) -> SearchProviderResponse:
         try:
-            resp = requests.get(
+            resp = _request_with_bounded_retry(
+                self._session,
+                "GET",
                 self.ENDPOINT,
                 headers={"User-Agent": "VeriScopeAI/1.0 (Research Prototype)"},
                 params={
@@ -540,7 +740,14 @@ class WikipediaSearchProvider(SearchProvider):
                     "utf8": 1,
                 },
                 timeout=self._timeout,
-                allow_redirects=False,
+            )
+        except _ProviderBudgetExceededError:
+            return SearchProviderResponse(
+                provider_name=self.name,
+                is_mock=False,
+                status="rate_limited",
+                results=[],
+                error_message="Application external provider request budget reached; try again shortly.",
             )
         except requests.Timeout:
             return SearchProviderResponse(
@@ -570,6 +777,13 @@ class WikipediaSearchProvider(SearchProvider):
                 is_mock=False,
                 status="error",
                 error_message=f"Wikipedia API returned HTTP {resp.status_code}.",
+            )
+        if len(resp.content) > 2_097_152:
+            return SearchProviderResponse(
+                provider_name=self.name,
+                is_mock=False,
+                status="error",
+                error_message="Wikipedia response exceeded size limit.",
             )
 
         data = resp.json()

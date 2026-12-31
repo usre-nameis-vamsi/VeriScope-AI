@@ -9,7 +9,7 @@ interface ConfidenceIndicatorProps {
 export const ConfidenceIndicator: React.FC<ConfidenceIndicatorProps> = ({
   confidence,
   abstained,
-  threshold = 0.55,
+  threshold = 0.6,
 }) => {
   const pct = Math.max(0, Math.min(100, confidence * 100));
   const barColor = abstained

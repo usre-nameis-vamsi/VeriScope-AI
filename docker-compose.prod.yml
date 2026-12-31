@@ -1,0 +1,24 @@
+# Production Docker Compose override separating public deployment constraints from local dev.
+# Usage (once TLS/domain & production secrets are configured in `.env.production`):
+#   docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+
+services:
+  backend:
+    env_file: !reset []
+    environment:
+      ENVIRONMENT: production
+      VERISCOPE_ENV: production
+      VERISCOPE_ENABLE_DOCS: "false"
+      PERSIST_ANONYMOUS_PREDICTIONS: "false"
+      EVIDENCE_SEARCH_PROVIDER: ${EVIDENCE_SEARCH_PROVIDER:-tavily}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:?TAVILY_API_KEY must be configured in production}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS must be set to explicit https origin(s)}
+      VERISCOPE_CORS_ORIGINS: ${VERISCOPE_CORS_ORIGINS:-${CORS_ALLOWED_ORIGINS:?}}
+      TRUSTED_HOSTS: ${TRUSTED_HOSTS:?TRUSTED_HOSTS must be configured in production}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1/32,::1/128,172.16.0.0/12}
+    # Keep backend reachable only inside the internal `veriscope_net` bridge behind Nginx / TLS proxy
+    ports: !reset []
+
+  frontend:
+    ports:
+      - "${FRONTEND_PORT:-80}:80"

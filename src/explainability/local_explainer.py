@@ -7,15 +7,49 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
 from sklearn.pipeline import Pipeline
 
 from src.models.pipeline import DEFAULT_MODEL_DIR, INT_TO_LABEL, load_binary_model
+
+# Keep negation terms out of the stop-word filter so coverage reflects polarity cues.
+_MEANINGFUL_STOP_WORDS: frozenset[str] = frozenset(ENGLISH_STOP_WORDS) - {
+    "no",
+    "not",
+    "nor",
+    "never",
+    "neither",
+    "nothing",
+    "nowhere",
+    "none",
+    "cannot",
+    "cant",
+    "without",
+}
 
 LIMITATION_NOTICE = (
     "Model-based linguistic explanation only: feature contributions show which TF-IDF "
     "words and bigrams shifted the Logistic Regression log-odds score based on patterns "
     "in the 2007-2016 LIAR dataset. They do NOT verify factual truth or consult external evidence."
 )
+
+
+@dataclass(frozen=True)
+class VocabularyCoverage:
+    """Read-only inspection of input token coverage inside the frozen TF-IDF vocabulary."""
+
+    total_tokens: int
+    meaningful_tokens: int
+    in_vocabulary_tokens: int
+    oov_terms: list[str]
+    oov_count: int
+    coverage_ratio: float
+    is_low_coverage: bool
+    coverage_level: str  # "high" | "limited" | "low"
+    notice: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -57,12 +91,15 @@ class LocalExplanation:
     summary_explanation: str
     limitation_notice: str
     model_name: str
+    vocabulary_coverage: VocabularyCoverage | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["positive_contributions"] = [c.to_dict() for c in self.positive_contributions]
         data["negative_contributions"] = [c.to_dict() for c in self.negative_contributions]
         data["low_influence_features"] = [c.to_dict() for c in self.low_influence_features]
+        if self.vocabulary_coverage is not None:
+            data["vocabulary_coverage"] = self.vocabulary_coverage.to_dict()
         return data
 
 
@@ -90,6 +127,8 @@ class LocalExplainer:
         self.vectorizer = pipeline.named_steps["tfidf"]
         self.classifier = classifier
         self.feature_names = self.vectorizer.get_feature_names_out()
+        self.vocabulary = self.vectorizer.vocabulary_
+        self.tokenizer = self.vectorizer.build_tokenizer()
         self.coef = np.asarray(self.classifier.coef_[0], dtype=float)
         self.intercept = float(self.classifier.intercept_[0])
         self.zero_tol = float(zero_tol)
@@ -192,6 +231,7 @@ class LocalExplainer:
         confidence = float(max(prob_false, prob_true))
         pred_label = INT_TO_LABEL[pred_int]
         is_empty_or_oov = len(all_active) == 0
+        vocab_coverage = self.compute_vocabulary_coverage(cleaned)
 
         summary = self._build_summary(
             pred_label=pred_label,
@@ -226,6 +266,75 @@ class LocalExplainer:
             summary_explanation=summary,
             limitation_notice=LIMITATION_NOTICE,
             model_name=self.model_name,
+            vocabulary_coverage=vocab_coverage,
+        )
+
+    def compute_vocabulary_coverage(self, cleaned_statement: str) -> VocabularyCoverage:
+        """Inspect frozen TF-IDF vocabulary coverage for normalized statement tokens."""
+        text_for_tokens = cleaned_statement.replace("<url>", " ").strip()
+        raw_tokens = self.tokenizer(text_for_tokens) if text_for_tokens else []
+        unique_tokens = list(dict.fromkeys(raw_tokens))
+        meaningful = [t for t in unique_tokens if t not in _MEANINGFUL_STOP_WORDS]
+        if not meaningful:
+            meaningful = unique_tokens
+
+        in_vocab = [t for t in meaningful if t in self.vocabulary]
+        oov_all = [t for t in meaningful if t not in self.vocabulary]
+
+        if not meaningful:
+            return VocabularyCoverage(
+                total_tokens=len(unique_tokens),
+                meaningful_tokens=0,
+                in_vocabulary_tokens=0,
+                oov_terms=[],
+                oov_count=0,
+                coverage_ratio=0.0,
+                is_low_coverage=True,
+                coverage_level="low",
+                notice=(
+                    "No recognizable alphanumeric terms were found after text normalization."
+                ),
+            )
+
+        ratio = round(len(in_vocab) / len(meaningful), 4)
+        oov_count = len(oov_all)
+        is_low = ratio < 0.80 or oov_count >= 3
+        if ratio < 0.60:
+            level = "low"
+        elif is_low:
+            level = "limited"
+        else:
+            level = "high"
+
+        if is_low:
+            notice = (
+                f"{len(in_vocab)} of {len(meaningful)} meaningful terms ({ratio:.0%}) appear in "
+                "the frozen LIAR vocabulary. Unrecognized terms reduce what the text classifier "
+                "can evaluate; not every out-of-vocabulary word is critical, and unseen terms are "
+                "NOT evidence that a statement is false or true."
+            )
+        elif oov_count > 0:
+            notice = (
+                f"{len(in_vocab)} of {len(meaningful)} meaningful terms ({ratio:.0%}) appear in "
+                "the frozen LIAR vocabulary. Minor out-of-vocabulary terms do not establish truth "
+                "or falsehood."
+            )
+        else:
+            notice = (
+                f"All {len(meaningful)} meaningful terms (100%) appear in the frozen LIAR "
+                "vocabulary. Word familiarity reflects LIAR training overlap, not factual verification."
+            )
+
+        return VocabularyCoverage(
+            total_tokens=len(unique_tokens),
+            meaningful_tokens=len(meaningful),
+            in_vocabulary_tokens=len(in_vocab),
+            oov_terms=oov_all[:25],
+            oov_count=oov_count,
+            coverage_ratio=ratio,
+            is_low_coverage=is_low,
+            coverage_level=level,
+            notice=notice,
         )
 
     def _build_summary(

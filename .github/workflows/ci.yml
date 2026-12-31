@@ -1,0 +1,167 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-and-ml:
+    name: Backend, ML & Alembic CI
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: veriscope_ci
+          POSTGRES_USER: veriscope_ci
+          POSTGRES_PASSWORD: ci_local_postgres_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U veriscope_ci -d veriscope_ci"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            backend/requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt -r backend/requirements.txt httpx
+
+      - name: Verify frozen ML model SHA-256
+        run: |
+          python -c '
+          import hashlib, pathlib
+          digest = hashlib.sha256(pathlib.Path("models/binary_baseline/model.joblib").read_bytes()).hexdigest().upper()
+          expected = "A733048A109679D3F615A8C4BF317C5FE41B4D64D2AEA2CA2DDEB41DDF6D60A0"
+          assert digest == expected, f"Frozen model checksum mismatch: {digest} != {expected}"
+          print("Verified frozen ML model checksum:", digest)
+          '
+
+      - name: Run Alembic migrations against CI PostgreSQL
+        env:
+          DATABASE_URL: postgresql+psycopg://veriscope_ci:ci_local_postgres_password@127.0.0.1:5432/veriscope_ci
+        run: |
+          alembic -c backend/alembic.ini upgrade head
+
+      - name: Run ML & Backend pytest suite
+        env:
+          VERISCOPE_ENV: development
+          EVIDENCE_SEARCH_PROVIDER: mock
+          JWT_SECRET_KEY: ci-ephemeral-hmac-signing-key-32chars-minimum
+        run: |
+          pytest -v tests backend/tests
+
+  frontend:
+    name: Frontend Lint, TypeScript, Unit Tests & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run TypeScript typecheck
+        run: npx tsc -b
+
+      - name: Run Vitest unit & component tests
+        run: npm test -- --run --no-file-parallelism
+
+      - name: Build production bundle
+        run: npm run build
+
+  docker-smoke:
+    name: Docker Compose Build & Health Smoke Test
+    runs-on: ubuntu-latest
+    needs: [backend-and-ml, frontend]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Write ephemeral CI Compose environment
+        run: |
+          JWT_RAND="$(openssl rand -hex 32)"
+          cat <<EOF > .env
+          ENVIRONMENT=production
+          VERISCOPE_ENV=production
+          VERISCOPE_ENABLE_DOCS=false
+          PERSIST_ANONYMOUS_PREDICTIONS=false
+          POSTGRES_DB=veriscope_ci
+          POSTGRES_USER=veriscope_ci
+          POSTGRES_PASSWORD=ci_local_postgres_password
+          DATABASE_URL=postgresql+psycopg://veriscope_ci:ci_local_postgres_password@postgres:5432/veriscope_ci
+          RUN_MIGRATIONS=true
+          JWT_SECRET_KEY=${JWT_RAND}
+          JWT_ALGORITHM=HS256
+          EVIDENCE_SEARCH_PROVIDER=mock
+          TAVILY_API_KEY=mock-ci-placeholder-key-unused
+          CORS_ALLOWED_ORIGINS=http://localhost:8080
+          VERISCOPE_CORS_ORIGINS=http://localhost:8080
+          TRUSTED_HOSTS=localhost,127.0.0.1,frontend,backend
+          VITE_API_BASE_URL=/
+          FRONTEND_PORT=8080
+          BACKEND_PORT=8000
+          EOF
+
+      - name: Validate Docker Compose manifests
+        run: |
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+
+      - name: Build and start Compose stack
+        run: docker compose up -d --build --wait
+
+      - name: Verify Nginx health, readiness, and security headers
+        run: |
+          curl -fsS http://127.0.0.1:8080/nginx-health
+          curl -fsS http://127.0.0.1:8080/api/v1/health | grep -q '"model_loaded":true'
+          curl -fsS http://127.0.0.1:8080/api/v1/ready | grep -q '"database_connected":true'
+          HEADERS="$(curl -fsSI http://127.0.0.1:8080/)"
+          echo "$HEADERS" | grep -qi 'content-security-policy:'
+          echo "$HEADERS" | grep -qi 'x-content-type-options: nosniff'
+          echo "$HEADERS" | grep -qi 'x-frame-options: DENY'
+
+      - name: Tear down Compose stack
+        if: always()
+        run: docker compose down -v

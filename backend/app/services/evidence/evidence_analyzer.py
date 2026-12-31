@@ -6,8 +6,23 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-from .claim_extractor import ExtractedClaimDraft
+from .claim_extractor import ExtractedClaimDraft, split_compound_claim_components
 from .evidence_normalizer import NormalizedEvidence
+from .reliability_assessment import (
+    DisagreementSummaryData,
+    EvidenceStrengthResult,
+    _EvalSnapshot,
+    build_independence_summary,
+    compute_disagreement_summary,
+    compute_evidence_strength,
+    detect_missing_context_restriction,
+)
+from .temporal_relevance import (
+    ItemTemporalRelevance,
+    TemporalAssessmentResult,
+    analyze_claim_temporality,
+    assess_evidence_temporality,
+)
 
 EvidenceClass = Literal[
     "SUPPORTING",
@@ -128,6 +143,19 @@ _EXPLICIT_DISAGREEMENT_PHRASES = (
     "debunked",
     "is a hoax",
     "contrary to fact",
+    "legally frivolous",
+    "frivolous argument",
+    "frivolous tax argument",
+    "has no legal basis",
+    "no legal basis",
+    "no legal effect",
+    "uniformly rejected",
+    "consistently rejected",
+    "courts have rejected",
+    "courts have uniformly rejected",
+    "remains constitutional",
+    "remains in effect",
+    "remains subject to federal income tax",
 )
 
 _REFUTATION_CUES = (
@@ -150,6 +178,12 @@ _REFUTATION_CUES = (
     "rules out",
     "ruled out",
     "rejects",
+    "rejected by courts",
+    "legally frivolous",
+    "frivolous argument",
+    "frivolous tax argument",
+    "without merit",
+    "deemed frivolous",
     "impossible to",
     "not possible to",
     "disputed",
@@ -189,6 +223,9 @@ _HYPOTHETICAL_PREFIXES = (
     "suppose ",
     "hypothetically",
     "what if ",
+    "assuming that ",
+    "imagine if ",
+    "would happen if ",
     "critics asked",
     "asked whether",
 )
@@ -210,6 +247,22 @@ _ATTRIBUTION_PREFIXES = (
     "it is claimed",
     "it is often claimed",
     "critics claim",
+    "contention:",
+    "argument:",
+    "taxpayer contention:",
+    "taxpayer position:",
+    "tax protesters",
+    "taxpayers contend",
+    "taxpayers argue",
+    "petitioners argue",
+    "petitioners contend",
+    "plaintiffs argue",
+    "plaintiffs contend",
+    "proponents contend",
+    "defendants argue",
+    "some contend",
+    "erroneously contend",
+    "erroneously claim",
     "rumor has it",
     "according to popular belief",
     "according to legend",
@@ -245,7 +298,31 @@ _MID_CLAUSE_ATTRIBUTION_RE = re.compile(
     r"(?:belief|notion|myth|legend|lore|model)\s+(?:that|of)\b|"
     r"\b(?:ancients|writers|historians|folklore|legends?)\s+"
     r"(?:repeated|believed|claimed|wrote|said|developed|proposed)\s+[^.!?]{0,40}\b|"
-    r"^(?:headline|claim|myth|rumor|rumour)\s*:\s*)",
+    r"^(?:headline|claim|myth|rumor|rumour)\s*:\s*|"
+    r"\b(?:tax\s+protesters?|taxpayers?|petitioners?|plaintiffs?|defendants?|proponents?|challengers?)\s+"
+    r"(?:often\s+|frequently\s+|erroneously\s+)?(?:argue|contend|assert|allege|claim|maintain)s?\s+(?:that\s+)?|"
+    r"\b(?:frivolous\s+(?:tax\s+)?arguments?)\s+(?:contend|claim|assert|argue|hold)s?\s+(?:that\s+)?)",
+    re.IGNORECASE,
+)
+
+_HISTORICAL_BELIEF_RE = re.compile(
+    r"(?:\b(?:ancient|early|medieval|classical|pre-scientific|older|past|former|ptolemaic|geocentric|aristotelian)\s+"
+    r"(?:observers|astronomers|scholars|scientists|philosophers|thinkers|writers|people|models?|theories?|views?|accounts?)\b"
+    r"[^.!?]{0,35}\b(?:believed|thought|assumed|supposed|claimed|accepted|held|proposed|taught|argued|posited|imagined|stated|described)\b|"
+    r"\b(?:once|formerly|previously|historically|originally|traditionally|centuries\s+ago|long\s+ago)\s+"
+    r"(?:believed|thought|assumed|supposed|accepted|taught|argued|maintained|held|claimed|considered|viewed)\b|"
+    r"\b(?:was|were)\s+(?:once|formerly|previously|historically|widely|commonly|popularly)\s+"
+    r"(?:believed|thought|assumed|supposed|accepted|taught|held|considered|viewed)\b|"
+    r"\b(?:under|in|according\s+to)\s+(?:the\s+)?(?:geocentric|ptolemaic|earth-centered|flat-earth|outdated|discredited|superseded|earlier|old)\s+"
+    r"(?:model|theory|view|hypothesis|concept|belief)\b)",
+    re.IGNORECASE,
+)
+
+_MODEL_REJECTION_RE = re.compile(
+    r"\b(?:did\s+not\s+account\s+for|failed\s+to\s+(?:explain|account\s+for)|"
+    r"was\s+(?:overturned|disproved|disproven|refuted|abandoned|replaced|superseded|rejected|discredited)|"
+    r"were\s+(?:overturned|disproved|disproven|refuted|abandoned|replaced|superseded|rejected|discredited)|"
+    r"gave\s+way\s+to|no\s+longer\s+(?:accepted|held|supported))\b",
     re.IGNORECASE,
 )
 
@@ -354,28 +431,87 @@ _MONTH_MAP: dict[str, int] = {
     "dec": 12,
 }
 
+_YEAR_TOKEN_PAT = r"(?:14|15|16|17|18|19|20)\d{2}"
 _MONTH_PATTERN = "|".join(sorted(_MONTH_MAP.keys(), key=len, reverse=True))
 _MDY_DATE_RE = re.compile(
-    rf"\b(?P<month>{_MONTH_PATTERN})\.?\s+(?P<day>\d{{1,2}})(?:st|nd|rd|th)?,?\s+(?P<year>(?:19|20)\d{{2}})\b",
+    rf"\b(?P<month>{_MONTH_PATTERN})\.?\s+(?P<day>\d{{1,2}})(?:st|nd|rd|th)?,?\s+(?P<year>{_YEAR_TOKEN_PAT})\b",
     re.IGNORECASE,
 )
 _DMY_DATE_RE = re.compile(
-    rf"\b(?P<day>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month>{_MONTH_PATTERN})\.?,?\s+(?P<year>(?:19|20)\d{{2}})\b",
+    rf"\b(?P<day>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month>{_MONTH_PATTERN})\.?,?\s+(?P<year>{_YEAR_TOKEN_PAT})\b",
     re.IGNORECASE,
 )
 _MY_DATE_RE = re.compile(
-    rf"\b(?P<month>{_MONTH_PATTERN})\.?,?\s+(?P<year>(?:19|20)\d{{2}})\b",
+    rf"\b(?P<month>{_MONTH_PATTERN})\.?,?\s+(?P<year>{_YEAR_TOKEN_PAT})\b",
     re.IGNORECASE,
 )
-_ISO_DATE_RE = re.compile(r"\b(?P<year>(?:19|20)\d{2})-(?P<month>0?[1-9]|1[0-2])-(?P<day>0?[1-9]|[12]\d|3[01])\b")
-_YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
+_MD_NO_YEAR_RE = re.compile(
+    rf"\b(?:{_MONTH_PATTERN})\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b",
+    re.IGNORECASE,
+)
+_CITATION_BRACKET_RE = re.compile(r"\[(?:\\?\[)?\d+(?:\\?\])?\]")
+_ISO_DATE_RE = re.compile(rf"\b(?P<year>{_YEAR_TOKEN_PAT})-(?P<month>0?[1-9]|1[0-2])-(?P<day>0?[1-9]|[12]\d|3[01])\b")
+_YEAR_RE = re.compile(rf"(?<!\$)(?<![\d.,])\b(?P<year>{_YEAR_TOKEN_PAT})\b(?!\s*(?:dollars?|usd|euros?|gbp|million|billion|trillion|%|percent|employees|workers|people|residents|citizens|members|states|countries|km|miles|meters|feet|hours|days|years|months)\b)", re.IGNORECASE)
 _PAREN_OR_META_YEAR_RE = re.compile(
-    r"(?:\(\s*(?:19|20)\d{2}\s*\)|(?:©|copyright|updated|published|posted|retrieved|edition|review|news:?)\s*[:\-]?\s*(?:19|20)\d{2})",
+    rf"(?:\(\s*{_YEAR_TOKEN_PAT}\s*\)|(?:©|copyright|updated|published|posted|retrieved|edition|review|news:?)\s*[:\-]?\s*{_YEAR_TOKEN_PAT})",
     re.IGNORECASE,
 )
 
-# Distinct event labels (prevents comparing a launch date against a landing date, etc.)
+# Distinct event labels (prevents comparing a launch date against a landing date, writing vs ratification, etc.)
 _EVENT_ROLE_GROUPS: dict[str, tuple[str, ...]] = {
+    "creation_drafting": (
+        "written",
+        "wrote",
+        "drafted",
+        "drafting",
+        "authored",
+        "composed",
+        "framed",
+        "created",
+    ),
+    "signing_execution": (
+        "signed",
+        "signing",
+        "executed",
+    ),
+    "ratification_enactment": (
+        "ratified",
+        "ratifying",
+        "ratification",
+        "adopted",
+        "adoption",
+        "enacted",
+        "enactment",
+        "passed",
+        "chartered",
+    ),
+    "effective_operation": (
+        "in operation",
+        "went into operation",
+        "came into force",
+        "entered into force",
+        "took effect",
+        "effective since",
+        "began operating",
+    ),
+    "founding": (
+        "founded",
+        "established",
+    ),
+    "incorporation": (
+        "incorporated",
+        "incorporation",
+    ),
+    "announcement": (
+        "announced",
+        "unveiled",
+        "introduced",
+    ),
+    "release_launch": (
+        "released",
+        "shipped",
+        "went on sale",
+    ),
     "launch": ("launch date", "launched", "lift-off", "liftoff"),
     "landing": ("moon landing", "lunar landing", "soft landing", "soft-landed", "landed", "touchdown"),
     "public_health_emergency": (
@@ -432,6 +568,19 @@ class ClassifiedEvidence:
     classification: EvidenceClass
     directness: DirectnessLabel
     classification_reason: str
+    temporal_relevance: ItemTemporalRelevance | None = None
+
+
+@dataclass(frozen=True)
+class ComponentAssessmentResult:
+    """Evaluation of one factual component extracted from a compound claim."""
+
+    component_index: int
+    component_text: str
+    verdict: AssessmentVerdict
+    explanation: str
+    supporting_sources: list[str]
+    contradicting_sources: list[str]
 
 
 @dataclass(frozen=True)
@@ -458,6 +607,18 @@ class ClaimAssessmentResult:
     relevant_primary_source_count: int = 0
     primary_source_status: str = "no_primary_found"
     primary_source_coverage_note: str = ""
+    evidence_strength: Literal["strong", "moderate", "weak", "insufficient"] = "insufficient"
+    evidence_strength_rationale: str = ""
+    disagreement_summary: DisagreementSummaryData | None = None
+    temporal_assessment: TemporalAssessmentResult | None = None
+    component_assessments: list[ComponentAssessmentResult] = None  # type: ignore[assignment]
+    independence_summary: str = ""
+    supporting_unique_publisher_count: int = 0
+    contradicting_unique_publisher_count: int = 0
+
+    def __post_init__(self) -> None:
+        if self.component_assessments is None:
+            object.__setattr__(self, "component_assessments", [])
 
 
 def _quote_snippet(text: str, max_len: int = 150) -> str:
@@ -496,9 +657,16 @@ _TITLE_CASE_MINOR_WORDS = frozenset(
 def _split_flattened_heading(heading_chunk: str) -> tuple[str, str | None]:
     """
     When HTML/markdown whitespace normalization collapses a '# Heading\\nBody sentence.'
-    into one line, split right before the prose sentence where non-title lowercase words begin.
+    into one line, split right before the prose sentence where non-title lowercase words
+    or milestone verbs begin.
     """
     body = heading_chunk.lstrip("#").strip()
+    m_milestone = re.search(
+        r"\b(?:Written|Drafted|Authored|Composed|Framed|Signed|Ratified|Adopted|Enacted|Founded|Established|Incorporated|Published|Released|Launched|Announced)\s+(?:in|on|between|since)\b",
+        body,
+    )
+    if m_milestone and m_milestone.start() >= 4:
+        return body[: m_milestone.start()].strip(), body[m_milestone.start() :].strip()
     words = body.split()
     if len(words) < 5:
         return body, None
@@ -535,6 +703,21 @@ def _split_flattened_heading(heading_chunk: str) -> tuple[str, str | None]:
     return body, None
 
 
+_CLAUSE_ABBREV_MAP = (
+    ("U.S.", "US_ABBR"),
+    ("U.K.", "UK_ABBR"),
+    ("Art.", "ART_ABBR"),
+    ("Sec.", "SEC_ABBR"),
+    ("No.", "NO_ABBR"),
+    ("Dr.", "DR_ABBR"),
+    ("Pres.", "PRES_ABBR"),
+    ("Sen.", "SEN_ABBR"),
+    ("Rep.", "REP_ABBR"),
+    ("Gov.", "GOV_ABBR"),
+    ("v.", "VS_ABBR"),
+)
+
+
 def _split_evidence_clauses(text: str) -> tuple[list[str], list[str]]:
     """
     Split scraped excerpt into (heading_or_meta_clauses, declarative_clauses).
@@ -544,10 +727,29 @@ def _split_evidence_clauses(text: str) -> tuple[list[str], list[str]]:
     """
     normalized = _normalize_scraped_text(text)
     protected = re.sub(r"(\d)\.(\d)", r"\1DECIMAL_DOT\2", normalized)
+    for abbr, token in _CLAUSE_ABBREV_MAP:
+        protected = protected.replace(abbr, token)
     protected = re.sub(r"(\.{2,})(?=[A-Za-z])", r"\1 ", protected)
-    # Break on markdown heading transitions, bullets, newlines, semicolons, and sentence enders
+    # Break on markdown heading transitions, bullets (including Unicode •/▪/◦/‣), quotes/breadcrumbs, newlines, semicolons, and sentence enders
     protected = re.sub(r"\s+(#{1,6}\s+)", r"\n\1", protected)
-    protected = re.sub(r"\s+\*\s+", "\n", protected)
+    protected = re.sub(r"(?:^|\s+)[*•▪◦‣]\s+", "\n", protected)
+    protected = re.sub(r"\s*>\s*(?=[“\"])", "\n", protected)
+    protected = re.sub(r"(?<=[”\"])\s+(?=(?:TL;DR\b|[A-Z][A-Za-z]))", "\n", protected)
+    protected = re.sub(r"\bTL;DR\s*[·:\-–—]*\s*", "\n", protected, flags=re.IGNORECASE)
+    # Split leading concessive subordinate clause ("Although X believed Y, Z is true.") cleanly
+    protected = re.sub(
+        r"(^|\n)\s*((?:Although|Even\s+though|Though|While)\s+[^,\n]{12,}),\s+(?=[A-Za-z])",
+        r"\1\2\n",
+        protected,
+        flags=re.IGNORECASE,
+    )
+    # Split relative-clause structural definitions (", which shall consist of...") for antecedent binding
+    protected = re.sub(
+        r",\s+(?=which\s+(?:shall\s+|must\s+|will\s+|may\s+)?(?:consists?|comprises?|revolves?|orbits?|rotates?|is|are|was|were|has|have)\b)",
+        "\n",
+        protected,
+        flags=re.IGNORECASE,
+    )
     # Break on labeled key-value metadata fields (e.g. "Launch date: July 14, 2023")
     protected = re.sub(
         r"\s+(?=(?:launch date|moon landing|landing date|launch vehicle|lander|rover)\s*:)",
@@ -556,6 +758,12 @@ def _split_evidence_clauses(text: str) -> tuple[list[str], list[str]]:
         flags=re.IGNORECASE,
     )
     # Break on coordinated / participial physical predicates so each period stays bound to its own predicate
+    protected = re.sub(
+        r"(?:,\s*(?:and\s+)?|\s+and\s+)(?=(?:written|drafted|authored|composed|framed|signed|ratified|adopted|enacted|passed|founded|established|incorporated|announced|unveiled|released|launched|in\s+operation|took\s+effect|came\s+into\s+force|entered\s+into\s+force)\s+(?:in|on|since|after)\b)",
+        "\n",
+        protected,
+        flags=re.IGNORECASE,
+    )
     protected = re.sub(
         r",\s+(?=(?:making|completing)\s+(?:one|a|its)\s+(?:complete\s+|full\s+)?(?:rotation|orbit|revolution)\b)",
         "\n",
@@ -571,7 +779,8 @@ def _split_evidence_clauses(text: str) -> tuple[list[str], list[str]]:
     raw_chunks = re.split(
         r"(?<=[.!?])\s+|\n+|;\s+|"
         r",\s+(?=(?:but|however|yet|whereas|while|meanwhile|although|though|instead|nonetheless|nevertheless)\b)|"
-        r"\s+[—–]\s+(?=(?:false|true|myth|verdict|fact\s+check)\b)",
+        r"\s+(?=(?:while|whereas)\s+(?:the|a|an|[A-Z][a-z]+)\b)|"
+        r"\s+[—–]\s+(?=(?:false|true|myth|verdict|fact\s+check|not\s+[a-z]{3,})\b)",
         protected,
         flags=re.IGNORECASE,
     )
@@ -579,7 +788,10 @@ def _split_evidence_clauses(text: str) -> tuple[list[str], list[str]]:
     headings: list[str] = []
     declaratives: list[str] = []
     for chunk in raw_chunks:
-        clause = chunk.replace("DECIMAL_DOT", ".").strip(" *-\t")
+        clause = chunk.replace("DECIMAL_DOT", ".")
+        for abbr, token in _CLAUSE_ABBREV_MAP:
+            clause = clause.replace(token, abbr)
+        clause = clause.strip(" *•▪◦‣-\t")
         if not clause:
             continue
         if clause.startswith("#"):
@@ -601,6 +813,14 @@ def _split_evidence_clauses(text: str) -> tuple[list[str], list[str]]:
         ):
             headings.append(clause)
             continue
+        # Detect media/diagram/map captions (e.g. "A map showing the United States", "Figure 1: Congress")
+        if re.match(
+            r"^(?:(?:a|an|the)\s+)?(?:map|photo|photograph|image|picture|figure|fig\.?|diagram|chart|graph|illustration|infographic|caption|source)\s+(?:showing|of|depicting|illustrating|titled|from|:)\b",
+            clause,
+            re.IGNORECASE,
+        ) and len(clause.split()) <= 18:
+            headings.append(clause)
+            continue
         declaratives.append(clause)
     return headings, declaratives
 
@@ -617,14 +837,21 @@ def _content_tokens_raw(text: str) -> set[str]:
 
 
 def _extract_dates(text: str, *, include_standalone_years: bool = True) -> list[ParsedDate]:
-    """Extract structured calendar dates and non-publication years from a clause."""
+    """Extract structured calendar dates and event-scoped years from a clause."""
     normalized = _normalize_scraped_text(text)
-    roles = _infer_event_roles(normalized.lower())
+    clause_roles = _infer_event_roles(normalized.lower())
     dates: list[ParsedDate] = []
     covered_spans: list[tuple[int, int]] = []
 
     def _overlaps(start: int, end: int) -> bool:
         return any(not (end <= s or start >= e) for s, e in covered_spans)
+
+    def _local_roles(start: int, end: int) -> frozenset[str]:
+        win = normalized[max(0, start - 48) : min(len(normalized), end + 16)].lower()
+        local = _infer_event_roles(win)
+        if local:
+            return local
+        return clause_roles
 
     for match in _ISO_DATE_RE.finditer(normalized):
         dates.append(
@@ -632,7 +859,7 @@ def _extract_dates(text: str, *, include_standalone_years: bool = True) -> list[
                 year=int(match.group("year")),
                 month=int(match.group("month")),
                 day=int(match.group("day")),
-                event_roles=roles,
+                event_roles=_local_roles(match.start(), match.end()),
             )
         )
         covered_spans.append((match.start(), match.end()))
@@ -646,7 +873,12 @@ def _extract_dates(text: str, *, include_standalone_years: bool = True) -> list[
             year_num = int(match.group("year"))
             if month_num and 1 <= day_num <= 31:
                 dates.append(
-                    ParsedDate(year=year_num, month=month_num, day=day_num, event_roles=roles)
+                    ParsedDate(
+                        year=year_num,
+                        month=month_num,
+                        day=day_num,
+                        event_roles=_local_roles(match.start(), match.end()),
+                    )
                 )
                 covered_spans.append((match.start(), match.end()))
 
@@ -656,7 +888,14 @@ def _extract_dates(text: str, *, include_standalone_years: bool = True) -> list[
         month_num = _MONTH_MAP.get(match.group("month").lower())
         year_num = int(match.group("year"))
         if month_num:
-            dates.append(ParsedDate(year=year_num, month=month_num, day=None, event_roles=roles))
+            dates.append(
+                ParsedDate(
+                    year=year_num,
+                    month=month_num,
+                    day=None,
+                    event_roles=_local_roles(match.start(), match.end()),
+                )
+            )
             covered_spans.append((match.start(), match.end()))
 
     if include_standalone_years:
@@ -667,7 +906,12 @@ def _extract_dates(text: str, *, include_standalone_years: bool = True) -> list[
                 continue
             if any(s <= match.start() and match.end() <= e for s, e in meta_spans):
                 continue
-            dates.append(ParsedDate(year=int(match.group(0)), event_roles=roles))
+            dates.append(
+                ParsedDate(
+                    year=int(match.group("year")),
+                    event_roles=_local_roles(match.start(), match.end()),
+                )
+            )
 
     return dates
 
@@ -678,14 +922,829 @@ def _extract_quantitative_metrics(text: str) -> set[str]:
     years, ordinals, and alphanumeric/hyphenated entity IDs (e.g. 'Chandrayaan-3', 'COVID-19').
     """
     scrubbed = _normalize_scraped_text(text)
+    scrubbed = _CITATION_BRACKET_RE.sub(" ", scrubbed)
     scrubbed = _ISO_DATE_RE.sub(" ", scrubbed)
     scrubbed = _MDY_DATE_RE.sub(" ", scrubbed)
     scrubbed = _DMY_DATE_RE.sub(" ", scrubbed)
     scrubbed = _MY_DATE_RE.sub(" ", scrubbed)
+    scrubbed = _MD_NO_YEAR_RE.sub(" ", scrubbed)
     scrubbed = _YEAR_RE.sub(" ", scrubbed)
     scrubbed = _HYPHENATED_OR_CODE_ID_RE.sub(" ", scrubbed)
     scrubbed = _ORDINAL_TOKEN_RE.sub(" ", scrubbed)
     return set(re.findall(r"\b\d+(?:\.\d+)?%?", scrubbed.lower()))
+
+
+_WRITTEN_CARDINAL_NUMBERS: dict[str, int] = {
+    "zero": 0,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+    "nineteen": 19,
+    "twenty": 20,
+    "twenty-four": 24,
+    "thirty": 30,
+    "thirty-five": 35,
+    "thirty five": 35,
+    "forty": 40,
+    "forty-eight": 48,
+    "forty eight": 48,
+    "fifty": 50,
+    "sixty": 60,
+    "seventy": 70,
+    "seventy-five": 75,
+    "eighty": 80,
+    "ninety": 90,
+    "hundred": 100,
+}
+
+_WRITTEN_ORDINAL_NUMBERS: dict[str, int] = {
+    "first": 1,
+    "second": 2,
+    "third": 3,
+    "fourth": 4,
+    "fifth": 5,
+    "sixth": 6,
+    "seventh": 7,
+    "eighth": 8,
+    "ninth": 9,
+    "tenth": 10,
+    "eleventh": 11,
+    "twelfth": 12,
+    "thirteenth": 13,
+    "fourteenth": 14,
+    "fifteenth": 15,
+    "sixteenth": 16,
+    "seventeenth": 17,
+    "eighteenth": 18,
+    "nineteenth": 19,
+    "twentieth": 20,
+    "thirtieth": 30,
+    "fortieth": 40,
+    "fiftieth": 50,
+    "forty-fourth": 44,
+    "forty-fifth": 45,
+    "forty-sixth": 46,
+    "forty-seventh": 47,
+}
+
+_EXCEPTION_RATE_SCOPE_CUES = (
+    "tipped",
+    "cash wage",
+    "subminimum",
+    "youth",
+    "training wage",
+    "student worker",
+    "state minimum",
+    "local minimum",
+    "city minimum",
+    "overtime",
+    "proposed",
+    "would raise",
+)
+
+_SUBGROUP_ORDINAL_CUES = (
+    "african-american",
+    "african american",
+    "black",
+    "female",
+    "woman",
+    "women",
+    "hispanic",
+    "latino",
+    "asian",
+    "native",
+    "youngest",
+    "oldest",
+    "catholic",
+    "jewish",
+    "muslim",
+    "married",
+    "openly",
+    "second term",
+    "third term",
+    "consecutive",
+    "non-consecutive",
+)
+
+_COUNTABLE_STOP_UNITS = frozenset(
+    {
+        "year",
+        "years",
+        "day",
+        "days",
+        "hour",
+        "hours",
+        "minute",
+        "minutes",
+        "second",
+        "seconds",
+        "month",
+        "months",
+        "week",
+        "weeks",
+        "dollar",
+        "dollars",
+        "percent",
+        "time",
+        "times",
+        "way",
+        "ways",
+        "page",
+        "pages",
+        "source",
+        "sources",
+        "term",
+        "terms",
+    }
+)
+
+
+@dataclass(frozen=True)
+class BoundQuantity:
+    """Typed numerical value bound to its category, unit/noun, dimension/scope, operator, and metric identity."""
+
+    value: float
+    category: Literal["currency", "percentage", "ordinal", "temperature", "duration", "count"]
+    unit: str
+    is_exception_scope: bool
+    raw_text: str
+    dimension: str = "general"
+    operator: Literal["eq", "gt", "lt", "gte", "lte", "between", "approx"] = "eq"
+    upper_value: float | None = None
+    metric_scope: str = "general"
+    measurement_year: int | None = None
+    is_projection: bool = False
+
+
+_CURRENCY_RE = re.compile(
+    r"(?:(?P<sym>\$)\s*(?P<num1>\d+(?:,\d{3})*(?:\.\d+)?)|(?P<num2>\d+(?:,\d{3})*(?:\.\d+)?)\s*(?P<word>dollars?|usd)\b)"
+    r"(?:\s*(?P<scale>million|billion|trillion))?",
+    re.IGNORECASE,
+)
+_BETWEEN_CURRENCY_RE = re.compile(
+    r"\bbetween\s+\$?\s*(?P<low>\d+(?:,\d{3})*(?:\.\d+)?)(?:\s*(?P<low_scale>million|billion|trillion))?\s+"
+    r"(?:and|to)\s+\$?\s*(?P<high>\d+(?:,\d{3})*(?:\.\d+)?)(?:\s*(?P<high_scale>million|billion|trillion))?(?:\s*(?:dollars?|usd))?",
+    re.IGNORECASE,
+)
+_BETWEEN_NUMBER_RE = re.compile(
+    r"\bbetween\s+(?P<low>\d+(?:\.\d+)?)\s*(?:%|percent)?\s+(?:and|to)\s+(?P<high>\d+(?:\.\d+)?)\s*(?P<unit>%|percent\b|years?|months?)?",
+    re.IGNORECASE,
+)
+_PERCENT_RE = re.compile(r"(?P<num>\d+(?:\.\d+)?)\s*(?:%|percent\b)", re.IGNORECASE)
+_TEMP_RE = re.compile(
+    r"(?P<num>-?\d+(?:\.\d+)?)\s*(?:°|degrees?\s*)(?P<scale>celsius|fahrenheit|c\b|f\b)",
+    re.IGNORECASE,
+)
+_DURATION_WORDS_RE = "|".join(sorted(_WRITTEN_CARDINAL_NUMBERS.keys(), key=len, reverse=True))
+_HYPHEN_DURATION_RE = re.compile(
+    rf"\b(?P<num>\d+(?:\.\d+)?|{_DURATION_WORDS_RE})\s*-\s*(?P<unit>year|yr|month|week|day)s?"
+    rf"(?:\s+(?P<noun>term|tenure|period|office|mandate|sentence|limit|contract))?\b",
+    re.IGNORECASE,
+)
+_PHRASE_DURATION_RE = re.compile(
+    rf"(?:\b(?:term|tenure|office|period)\s+(?:of\s+)?(?P<num1>\d+(?:\.\d+)?|{_DURATION_WORDS_RE})\s+(?P<unit1>years?|yrs?|months?)\b|"
+    rf"\b(?P<num2>\d+(?:\.\d+)?|{_DURATION_WORDS_RE})\s+(?P<unit2>years?|yrs?|months?)\s+(?:term|tenure)\b)",
+    re.IGNORECASE,
+)
+_ORDINAL_ENTITY_RE = re.compile(
+    r"\b(?P<ord>\d+(?:st|nd|rd|th)|"
+    + "|".join(sorted(_WRITTEN_ORDINAL_NUMBERS.keys(), key=len, reverse=True))
+    + r")\s+(?:(?P<qual>(?:U\.?S\.?|American|African-American|African\s+American|Black|female|woman|youngest|oldest|only|elected|sitting|former)\s+){0,3})(?P<noun>[a-z][a-z\-]{2,24})\b",
+    re.IGNORECASE,
+)
+_COUNT_ENTITY_RE = re.compile(
+    r"\b(?P<num>\d+(?:,\d{3})*(?:\.\d+)?|"
+    + "|".join(sorted(_WRITTEN_CARDINAL_NUMBERS.keys(), key=len, reverse=True))
+    + r")\s+(?:(?:federally\s+recognized|sovereign|constituent|official|total|small|large|major|minor|known|natural|tiny|populated|primary|active|distinct|separate|independent)\s+){0,2}"
+    r"(?P<noun>[a-z][a-z\-]{2,24})\b",
+    re.IGNORECASE,
+)
+
+
+def _singularize_unit(noun: str) -> str:
+    n = noun.lower().strip("-")
+    if n in {"congresses"}:
+        return "congress"
+    if len(n) > 4 and n.endswith("ies"):
+        return n[:-3] + "y"
+    if len(n) > 3 and n.endswith("s") and not n.endswith(("ss", "us")):
+        return n[:-1]
+    return n
+
+
+def _parse_number_token(tok: str) -> float:
+    cleaned = tok.lower().replace(",", "").strip()
+    if cleaned in _WRITTEN_CARDINAL_NUMBERS:
+        return float(_WRITTEN_CARDINAL_NUMBERS[cleaned])
+    return float(cleaned)
+
+
+_FINANCIAL_METRIC_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("debt_to_gdp_ratio", ("debt-to-gdp", "debt to gdp", "percent of gdp", "percentage of gdp", "% of gdp")),
+    ("domestic_nonfinancial_debt", ("domestic nonfinancial debt", "nonfinancial debt outstanding", "nonfinancial debt")),
+    ("household_debt", ("household debt", "consumer debt", "mortgage debt")),
+    ("corporate_debt", ("corporate debt", "nonfinancial corporate debt", "business debt")),
+    ("debt_held_by_the_public", ("debt held by the public", "publicly held debt", "publicly held federal debt", "federal debt held by the public")),
+    ("gross_federal_debt", ("gross federal debt", "gross national debt", "total public debt", "total federal debt")),
+    ("budget_deficit", ("budget deficit", "fiscal deficit", "federal deficit", "annual deficit")),
+    ("government_expenditure", ("government expenditure", "federal expenditure", "government spending", "federal spending", "federal outlays")),
+    ("government_revenue", ("government revenue", "federal revenue", "tax revenue", "federal receipts")),
+    ("outstanding_loans", ("outstanding loans", "loan balance", "unpaid loans", "student loans", "corporate loans", "loans")),
+    ("federal_national_debt", ("national debt", "u.s. national debt", "united states national debt", "federal debt", "public debt")),
+)
+
+_MEASURABLE_ZERO_TARGET_RE = re.compile(
+    r"\b(?:debt|national\s+debt|public\s+debt|federal\s+debt|gross\s+federal\s+debt|"
+    r"loans?|outstanding\s+loans?|liabilit(?:y|ies)|balance|balances|deficit|"
+    r"emissions?|reserves?|inventory|debt\s+burden)\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_ZERO_PHRASE_RE = re.compile(
+    r"\b(?:completely\s+eliminated|fully\s+eliminated|entirely\s+eliminated|"
+    r"totally\s+eliminated|completely\s+abolished|entirely\s+abolished|"
+    r"fully\s+repaid|completely\s+repaid|paid\s+off\s+(?:in\s+full|completely|all|its)|"
+    r"reduced\s+to\s+zero|zero\s+outstanding|zero\s+remaining|no\s+remaining|"
+    r"(?:has|have|had|holds?|carries?|reports?|reported)\s+zero|"
+    r"zero\s+(?:national|public|federal|gross\s+federal|government|sovereign|household|corporate|outstanding|total)?\s*"
+    r"(?:debt|loans?|liabilit(?:y|ies)|balances?|deficit|emissions?|reserves?|inventory)|"
+    r"has\s+no\s+(?:national|public|federal|outstanding)?\s*(?:debt|loans?|liabilit(?:y|ies)|deficit)|"
+    r"debt[-\s]free|"
+    r"no\s+longer\s+(?:exists?|carries?|holds?|owes?|has\s+any))\b",
+    re.IGNORECASE,
+)
+_FOREIGN_SOVEREIGN_COUNTRIES = (
+    "united kingdom",
+    "u.k.",
+    "britain",
+    "british",
+    "canada",
+    "canadian",
+    "japan",
+    "japanese",
+    "germany",
+    "german",
+    "france",
+    "french",
+    "india",
+    "indian",
+    "china",
+    "chinese",
+    "australia",
+    "australian",
+)
+
+
+@dataclass(frozen=True)
+class ZeroQuantityClaim:
+    """Structured claim asserting an outstanding measurable quantity is zero or eliminated."""
+
+    bound_quantity: BoundQuantity
+    requires_us_scope: bool
+    subject_tokens: frozenset[str]
+
+
+def _extract_zero_quantity_claim(claim_text: str) -> ZeroQuantityClaim | None:
+    """
+    Detect claims asserting that a measurable financial/numeric quantity has been reduced
+    to zero or eliminated, without misclassifying non-numeric policy abolitions.
+    """
+    lower = claim_text.lower()
+    m_zero = _EXPLICIT_ZERO_PHRASE_RE.search(lower)
+    if not m_zero:
+        return None
+    has_numeric_zero = any(
+        cue in lower for cue in ("reduced to zero", "zero outstanding", "zero remaining", "no remaining")
+    )
+    if not has_numeric_zero and not _MEASURABLE_ZERO_TARGET_RE.search(lower):
+        return None
+
+    scope, is_proj, meas_year = _extract_financial_metric_scope(lower)
+    category: Literal["currency", "count"] = "currency" if scope in _FISCAL_SCOPES or "debt" in lower or "loan" in lower else "count"
+    unit = "usd" if category == "currency" else "unit"
+    bq = BoundQuantity(
+        value=0.0,
+        category=category,
+        unit=unit,
+        is_exception_scope=False,
+        raw_text=m_zero.group(0),
+        operator="eq",
+        metric_scope=scope,
+        measurement_year=meas_year,
+        is_projection=is_proj,
+    )
+    us_scope = any(
+        k in lower for k in ("united states", "u.s.", "us government", "federal government", "federal debt", "national debt")
+    ) and not any(fc in lower for fc in _FOREIGN_SOVEREIGN_COUNTRIES)
+    subj_toks = frozenset(_content_tokens(claim_text))
+    return ZeroQuantityClaim(
+        bound_quantity=bq,
+        requires_us_scope=us_scope,
+        subject_tokens=subj_toks,
+    )
+
+_FISCAL_SCOPES = frozenset(scope for scope, _ in _FINANCIAL_METRIC_RULES)
+
+_PROJECTION_CUES = (
+    "projected",
+    "projection",
+    "forecast",
+    "expected to reach",
+    "estimated to reach",
+    "will reach",
+    "cbo projects",
+    "by 203",
+    "by 204",
+    "by 205",
+)
+
+
+def _extract_financial_metric_scope(clause_lower: str) -> tuple[str, bool, int | None]:
+    scope = "general"
+    for candidate_scope, cues in _FINANCIAL_METRIC_RULES:
+        if any(cue in clause_lower for cue in cues):
+            scope = candidate_scope
+            break
+    is_proj = scope in _FISCAL_SCOPES and any(cue in clause_lower for cue in _PROJECTION_CUES)
+    years = [int(y) for y in re.findall(rf"\b({_YEAR_TOKEN_PAT})\b", clause_lower)]
+    meas_year = max(years) if years else None
+    if scope in _FISCAL_SCOPES and meas_year is not None and meas_year < 2000 and "historical" not in scope:
+        is_proj = is_proj  # keep meas_year < 2000 for historical separation
+    return scope, is_proj, meas_year
+
+
+def _extract_quantity_operator(prefix_lower: str) -> Literal["eq", "gt", "lt", "gte", "lte", "between", "approx"]:
+    tail = prefix_lower[-32:]
+    if re.search(r"\b(?:at\s+least|minimum\s+of|not\s+less\s+than|no\s+less\s+than)\s*$|(?:\>=)\s*$", tail):
+        return "gte"
+    if re.search(r"\b(?:at\s+most|no\s+more\s+than|not\s+more\s+than|up\s+to|maximum\s+of)\s*$|(?:\<=)\s*$", tail):
+        return "lte"
+    if re.search(r"\b(?:exceeds?|exceeded|exceeding|greater\s+than|more\s+than|over|above|higher\s+than|surpasses?|surpassed)\s*$|(?:\>)\s*$", tail):
+        return "gt"
+    if re.search(r"\b(?:less\s+than|fewer\s+than|under|below|lower\s+than|falls?\s+below|fell\s+below)\s*$|(?:\<)\s*$", tail):
+        return "lt"
+    if re.search(r"\b(?:approximately|about|roughly|around|nearly|almost|circa)\s*$|~\s*$", tail):
+        return "approx"
+    return "eq"
+
+
+def _metric_scopes_compatible(cq: BoundQuantity, eq: BoundQuantity) -> bool:
+    if cq.metric_scope != "general" or eq.metric_scope != "general":
+        if cq.metric_scope == "general" or eq.metric_scope == "general":
+            return cq.metric_scope == eq.metric_scope
+        if cq.is_projection != eq.is_projection:
+            return False
+        # Gross federal debt vs debt held by the public must never be treated as interchangeable
+        if cq.metric_scope != eq.metric_scope:
+            if not (cq.metric_scope == "federal_national_debt" and eq.metric_scope == "gross_federal_debt"):
+                if not (eq.metric_scope == "federal_national_debt" and cq.metric_scope == "gross_federal_debt"):
+                    return False
+    # Check temporal compatibility for dated fiscal quantities (pre-2000 or incompatible distant years)
+    if (cq.metric_scope in _FISCAL_SCOPES or eq.metric_scope in _FISCAL_SCOPES) and eq.measurement_year is not None:
+        if cq.measurement_year is None and eq.measurement_year < 2020:
+            return False
+        if cq.measurement_year is not None and abs(cq.measurement_year - eq.measurement_year) > 1:
+            return False
+    return True
+
+
+def _extract_bound_quantities(text: str) -> list[BoundQuantity]:
+    """
+    Extract structured numerical values bound to categories, units, operators, and metric/scopes,
+    while scrubbing citation brackets, calendar dates, and alphanumeric entity identifiers.
+    """
+    normalized = _normalize_scraped_text(text)
+    normalized = _CITATION_BRACKET_RE.sub(" ", normalized)
+
+    quantities: list[BoundQuantity] = []
+    occupied_spans: list[tuple[int, int]] = []
+
+    def _is_free(start: int, end: int) -> bool:
+        return all(end <= s or start >= e for s, e in occupied_spans)
+
+    lower_norm = normalized.lower()
+    metric_scope, is_proj, meas_year = _extract_financial_metric_scope(lower_norm)
+
+    def _infer_duration_dimension(start: int, end: int) -> str:
+        window = lower_norm[max(0, start - 50) : min(len(lower_norm), end + 50)]
+        if re.search(r"\b(?:years?\s+old|attained\s+to\s+the\s+age|minimum\s+age|at\s+least\s+.*\s+of\s+age)\b", window):
+            return "age_requirement"
+        if re.search(r"\b(?:resident|residency)\b", window):
+            return "residency"
+        if re.search(r"\b(?:more\s+than\s+twice|two\s+terms?|term\s+limit|re-?election)\b", window):
+            return "term_limit"
+        if re.search(r"\b(?:term|office|elected|serve|serves|served|tenure|hold\s+(?:his|her|the)?\s*office)\b", window):
+            return "term_duration"
+        return "general"
+
+    # Extract duration expressions BEFORE _HYPHENATED_OR_CODE_ID_RE strips hyphens ("four-year term")
+    for m in _HYPHEN_DURATION_RE.finditer(normalized):
+        val = _parse_number_token(m.group("num"))
+        unit_raw = _singularize_unit(m.group("unit"))
+        if unit_raw == "yr":
+            unit_raw = "year"
+        if unit_raw == "month":
+            val = round(val / 12.0, 4)
+            unit_raw = "year"
+        quantities.append(
+            BoundQuantity(
+                value=val,
+                category="duration",
+                unit=unit_raw,
+                is_exception_scope=False,
+                raw_text=m.group(0).strip(),
+                dimension=_infer_duration_dimension(m.start(), m.end()),
+                operator=_extract_quantity_operator(lower_norm[: m.start()]),
+                measurement_year=meas_year,
+            )
+        )
+        occupied_spans.append((m.start(), m.end()))
+
+    for m in _PHRASE_DURATION_RE.finditer(normalized):
+        if not _is_free(m.start(), m.end()):
+            continue
+        num_tok = m.group("num1") or m.group("num2") or "0"
+        unit_tok = _singularize_unit(m.group("unit1") or m.group("unit2") or "year")
+        val = _parse_number_token(num_tok)
+        if unit_tok == "yr":
+            unit_tok = "year"
+        if unit_tok == "month":
+            val = round(val / 12.0, 4)
+            unit_tok = "year"
+        quantities.append(
+            BoundQuantity(
+                value=val,
+                category="duration",
+                unit=unit_tok,
+                is_exception_scope=False,
+                raw_text=m.group(0).strip(),
+                dimension="term_duration",
+                operator=_extract_quantity_operator(lower_norm[: m.start()]),
+                measurement_year=meas_year,
+            )
+        )
+        occupied_spans.append((m.start(), m.end()))
+
+    scrubbed = normalized
+    scrubbed = _ISO_DATE_RE.sub(" ", scrubbed)
+    scrubbed = _MDY_DATE_RE.sub(" ", scrubbed)
+    scrubbed = _DMY_DATE_RE.sub(" ", scrubbed)
+    scrubbed = _MY_DATE_RE.sub(" ", scrubbed)
+    scrubbed = _MD_NO_YEAR_RE.sub(" ", scrubbed)
+    scrubbed = _YEAR_RE.sub(" ", scrubbed)
+    scrubbed = _HYPHENATED_OR_CODE_ID_RE.sub(" ", scrubbed)
+    lower_scrubbed = scrubbed.lower()
+    # Reset occupied_spans for scrubbed coordinate space while excluding already matched duration ranges
+    occupied_spans = []
+
+    def _has_exception_scope(start: int, end: int) -> bool:
+        window = lower_scrubbed[max(0, start - 55) : min(len(lower_scrubbed), end + 55)]
+        return any(cue in window for cue in _EXCEPTION_RATE_SCOPE_CUES)
+
+    scale_mult = {"million": 1e6, "billion": 1e9, "trillion": 1e12}
+
+    for m in _BETWEEN_CURRENCY_RE.finditer(scrubbed):
+        low = float(m.group("low").replace(",", ""))
+        high = float(m.group("high").replace(",", ""))
+        low_s = (m.group("low_scale") or "").lower()
+        high_s = (m.group("high_scale") or low_s).lower()
+        if not low_s and high_s:
+            low_s = high_s
+        if low_s:
+            low *= scale_mult[low_s]
+        if high_s:
+            high *= scale_mult[high_s]
+        quantities.append(
+            BoundQuantity(
+                value=min(low, high),
+                upper_value=max(low, high),
+                category="currency",
+                unit="usd",
+                is_exception_scope=_has_exception_scope(m.start(), m.end()),
+                raw_text=m.group(0).strip(),
+                operator="between",
+                metric_scope=metric_scope,
+                measurement_year=meas_year,
+                is_projection=is_proj,
+            )
+        )
+        occupied_spans.append((m.start(), m.end()))
+
+    for m in _CURRENCY_RE.finditer(scrubbed):
+        if not _is_free(m.start(), m.end()):
+            continue
+        num_str = (m.group("num1") or m.group("num2") or "0").replace(",", "")
+        val = float(num_str)
+        scale = (m.group("scale") or "").lower()
+        if scale:
+            val *= scale_mult[scale]
+        quantities.append(
+            BoundQuantity(
+                value=val,
+                category="currency",
+                unit="usd",
+                is_exception_scope=_has_exception_scope(m.start(), m.end()),
+                raw_text=m.group(0).strip(),
+                operator=_extract_quantity_operator(lower_scrubbed[: m.start()]),
+                metric_scope=metric_scope,
+                measurement_year=meas_year,
+                is_projection=is_proj,
+            )
+        )
+        occupied_spans.append((m.start(), m.end()))
+
+    for m in _BETWEEN_NUMBER_RE.finditer(scrubbed):
+        if not _is_free(m.start(), m.end()):
+            continue
+        unit_tok = (m.group("unit") or "").lower()
+        cat: Literal["currency", "percentage", "ordinal", "temperature", "duration", "count"] = (
+            "percentage"
+            if unit_tok in {"%", "percent"}
+            else "duration"
+            if unit_tok.startswith(("year", "month"))
+            else "count"
+        )
+        low = float(m.group("low"))
+        high = float(m.group("high"))
+        if unit_tok.startswith("month"):
+            low = round(low / 12.0, 4)
+            high = round(high / 12.0, 4)
+            unit_norm = "year"
+        else:
+            unit_norm = "percent" if cat == "percentage" else (_singularize_unit(unit_tok) or "value")
+        quantities.append(
+            BoundQuantity(
+                value=min(low, high),
+                upper_value=max(low, high),
+                category=cat,
+                unit=unit_norm,
+                is_exception_scope=_has_exception_scope(m.start(), m.end()),
+                raw_text=m.group(0).strip(),
+                operator="between",
+                metric_scope=metric_scope if cat == "percentage" else "general",
+                measurement_year=meas_year,
+                is_projection=is_proj,
+            )
+        )
+        occupied_spans.append((m.start(), m.end()))
+
+    for m in _PERCENT_RE.finditer(scrubbed):
+        if not _is_free(m.start(), m.end()):
+            continue
+        quantities.append(
+            BoundQuantity(
+                value=float(m.group("num")),
+                category="percentage",
+                unit="percent",
+                is_exception_scope=_has_exception_scope(m.start(), m.end()),
+                raw_text=m.group(0).strip(),
+                operator=_extract_quantity_operator(lower_scrubbed[: m.start()]),
+                metric_scope=metric_scope,
+                measurement_year=meas_year,
+                is_projection=is_proj,
+            )
+        )
+        occupied_spans.append((m.start(), m.end()))
+
+    for m in _TEMP_RE.finditer(scrubbed):
+        if not _is_free(m.start(), m.end()):
+            continue
+        val = float(m.group("num"))
+        scale = m.group("scale").lower()
+        if scale.startswith("f"):
+            val = (val - 32.0) * (5.0 / 9.0)
+        quantities.append(
+            BoundQuantity(
+                value=round(val, 2),
+                category="temperature",
+                unit="celsius",
+                is_exception_scope=False,
+                raw_text=m.group(0).strip(),
+                operator=_extract_quantity_operator(lower_scrubbed[: m.start()]),
+            )
+        )
+        occupied_spans.append((m.start(), m.end()))
+
+    for m in _ORDINAL_ENTITY_RE.finditer(scrubbed):
+        if not _is_free(m.start(), m.end()):
+            continue
+        ord_tok = m.group("ord").lower()
+        noun = _singularize_unit(m.group("noun"))
+        if noun in {"century", "centurie", "day", "month", "year"}:
+            continue
+        if ord_tok in _WRITTEN_ORDINAL_NUMBERS:
+            val = float(_WRITTEN_ORDINAL_NUMBERS[ord_tok])
+        else:
+            digits = re.sub(r"(?:st|nd|rd|th)$", "", ord_tok)
+            val = float(digits)
+        qual_window = lower_scrubbed[max(0, m.start() - 10) : min(len(lower_scrubbed), m.end() + 25)]
+        if noun == "term" or "term" in (m.group("qual") or "").lower():
+            ord_dim = "term_count"
+        elif any(cue in qual_window for cue in _SUBGROUP_ORDINAL_CUES):
+            ord_dim = "subgroup_milestone"
+        else:
+            ord_dim = "overall_succession"
+        quantities.append(
+            BoundQuantity(
+                value=val,
+                category="ordinal",
+                unit=noun,
+                is_exception_scope=False,
+                raw_text=m.group(0).strip(),
+                dimension=ord_dim,
+            )
+        )
+        occupied_spans.append((m.start(), m.end()))
+
+    for m in _COUNT_ENTITY_RE.finditer(scrubbed):
+        if not _is_free(m.start(), m.end()):
+            continue
+        raw_num = m.group("num").lower().replace(",", "")
+        raw_noun = m.group("noun").lower()
+        if raw_noun in _COUNTABLE_STOP_UNITS:
+            continue
+        val = float(_WRITTEN_CARDINAL_NUMBERS[raw_num]) if raw_num in _WRITTEN_CARDINAL_NUMBERS else float(raw_num)
+        unit = _singularize_unit(raw_noun)
+        count_dim = "state_count" if unit == "state" else "general"
+        quantities.append(
+            BoundQuantity(
+                value=val,
+                category="count",
+                unit=unit,
+                is_exception_scope=_has_exception_scope(m.start(), m.end()),
+                raw_text=m.group(0).strip(),
+                dimension=count_dim,
+                operator=_extract_quantity_operator(lower_scrubbed[: m.start()]),
+                measurement_year=meas_year,
+            )
+        )
+        occupied_spans.append((m.start(), m.end()))
+
+    return quantities
+
+
+def _evaluate_bound_pair(
+    cq: BoundQuantity,
+    eq: BoundQuantity,
+) -> Literal["match", "conflict", "neutral"]:
+    """Compare one claim BoundQuantity against one evidence BoundQuantity respecting inequality bounds."""
+    eps = max(0.01, abs(cq.value) * 0.002)
+    cv = cq.value
+    ev = eq.value
+
+    if cq.operator == "between" and cq.upper_value is not None:
+        lo, hi = cq.value, cq.upper_value
+        if eq.operator in {"eq", "approx"}:
+            return "match" if (lo - eps) <= ev <= (hi + eps) else "conflict"
+        if eq.operator == "between" and eq.upper_value is not None:
+            if eq.upper_value < lo - eps or eq.value > hi + eps:
+                return "conflict"
+            if eq.value >= lo - eps and eq.upper_value <= hi + eps:
+                return "match"
+            return "neutral"
+        if eq.operator == "lt" and ev <= lo - eps:
+            return "conflict"
+        if eq.operator == "gt" and ev >= hi + eps:
+            return "conflict"
+        return "neutral"
+
+    if cq.operator == "approx":
+        tol = max(0.05, abs(cv) * 0.05)
+        if eq.operator in {"eq", "approx"}:
+            return "match" if abs(ev - cv) <= tol else "conflict"
+        return "neutral"
+
+    if cq.operator == "gt":
+        # Claim: X > cv
+        if ev > cv + eps and eq.operator in {"eq", "gt", "gte", "approx"}:
+            return "match"
+        if abs(ev - cv) <= eps:
+            if eq.operator == "gt":
+                return "match"
+            if eq.operator in {"eq", "lt", "lte"}:
+                return "conflict"
+            return "neutral"
+        if ev < cv - eps and eq.operator in {"eq", "lt", "lte"}:
+            return "conflict"
+        if eq.operator == "lt" and ev <= cv + eps:
+            return "conflict"
+        return "neutral"
+
+    if cq.operator == "gte":
+        # Claim: X >= cv
+        if ev >= cv - eps and eq.operator in {"eq", "gt", "gte", "approx"}:
+            return "match"
+        if ev < cv - eps and eq.operator in {"eq", "lt", "lte"}:
+            return "conflict"
+        if eq.operator in {"lt", "lte"} and ev < cv - eps:
+            return "conflict"
+        if eq.operator == "lt" and abs(ev - cv) <= eps:
+            return "conflict"
+        return "neutral"
+
+    if cq.operator == "lt":
+        # Claim: X < cv
+        if ev < cv - eps and eq.operator in {"eq", "lt", "lte", "approx"}:
+            return "match"
+        if abs(ev - cv) <= eps:
+            if eq.operator == "lt":
+                return "match"
+            if eq.operator in {"eq", "gt", "gte"}:
+                return "conflict"
+            return "neutral"
+        if ev > cv + eps and eq.operator in {"eq", "gt", "gte"}:
+            return "conflict"
+        if eq.operator == "gt" and ev >= cv - eps:
+            return "conflict"
+        return "neutral"
+
+    if cq.operator == "lte":
+        # Claim: X <= cv
+        if ev <= cv + eps and eq.operator in {"eq", "lt", "lte", "approx"}:
+            return "match"
+        if ev > cv + eps and eq.operator in {"eq", "gt", "gte"}:
+            return "conflict"
+        if eq.operator == "gt" and abs(ev - cv) <= eps:
+            return "conflict"
+        return "neutral"
+
+    # cq.operator == "eq"
+    if eq.operator == "eq":
+        close_tol = max(0.01, abs(cv) * 0.02)
+        return "match" if abs(ev - cv) <= close_tol else "conflict"
+    if eq.operator == "approx":
+        approx_tol = max(0.05, abs(cv) * 0.05)
+        return "match" if abs(ev - cv) <= approx_tol else "conflict"
+    if eq.operator == "between" and eq.upper_value is not None:
+        return "conflict" if (cv < eq.value - eps or cv > eq.upper_value + eps) else "neutral"
+    if eq.operator == "gt" and cv <= ev + eps:
+        return "conflict"
+    if eq.operator == "gte" and cv < ev - eps:
+        return "conflict"
+    if eq.operator == "lt" and cv >= ev - eps:
+        return "conflict"
+    if eq.operator == "lte" and cv > ev + eps:
+        return "conflict"
+    return "neutral"
+
+
+def _compare_bound_quantities(
+    claim_quantities: list[BoundQuantity],
+    clause_quantities: list[BoundQuantity],
+    *,
+    claim_lower: str,
+) -> tuple[bool, tuple[BoundQuantity, BoundQuantity] | None]:
+    """
+    Compare bound quantities across same category, unit, financial/metric scope, and comparison
+    operators while keeping different metrics (e.g. nonfinancial debt vs national debt) neutral.
+    Returns (has_compatible_match, conflicting_pair_if_any).
+    """
+    if not claim_quantities or not clause_quantities:
+        return False, None
+
+    claim_mentions_exception = any(cue in claim_lower for cue in _EXCEPTION_RATE_SCOPE_CUES)
+    eligible_ev = [
+        eq for eq in clause_quantities if claim_mentions_exception or not eq.is_exception_scope
+    ]
+
+    matched = False
+    conflict: tuple[BoundQuantity, BoundQuantity] | None = None
+
+    for cq in claim_quantities:
+        same_bucket = [
+            eq for eq in eligible_ev
+            if eq.category == cq.category
+            and (cq.unit == eq.unit or cq.category in {"currency", "percentage", "temperature"})
+            and (
+                cq.dimension == eq.dimension
+                or cq.category not in {"ordinal", "duration"}
+            )
+            and _metric_scopes_compatible(cq, eq)
+        ]
+        if not same_bucket:
+            continue
+        for eq in same_bucket:
+            verdict_pair = _evaluate_bound_pair(cq, eq)
+            if verdict_pair == "match":
+                matched = True
+            elif verdict_pair == "conflict" and conflict is None:
+                conflict = (eq, cq)
+
+    return matched, (None if matched else conflict)
 
 
 def _strip_benign_negation_idioms(text_lower: str) -> str:
@@ -721,8 +1780,25 @@ def _roles_compatible(claim_roles: frozenset[str], clause_roles: frozenset[str])
         return False
     non_pub_clause = clause_roles - {"publication"}
     non_pub_claim = claim_roles - {"publication"}
-    if non_pub_claim and non_pub_clause and not (non_pub_claim & non_pub_clause):
-        return False
+    if non_pub_claim and non_pub_clause:
+        return bool(non_pub_claim & non_pub_clause)
+    if non_pub_claim and not non_pub_clause:
+        # Claim asks about a specific milestone (e.g. written/ratified/founded/incorporated/released);
+        # avoid treating an untagged neighbor sentence date as that milestone unless empty.
+        distinct_milestones = {
+            "creation_drafting",
+            "signing_execution",
+            "ratification_enactment",
+            "effective_operation",
+            "founding",
+            "incorporation",
+            "announcement",
+            "release_launch",
+            "launch",
+            "landing",
+        }
+        if non_pub_claim & distinct_milestones:
+            return False
     return True
 
 
@@ -1305,7 +2381,7 @@ def _compare_comparative_relations(
 
 
 def _is_quoted_clause(clause: str) -> bool:
-    s = clause.strip()
+    s = re.sub(r"^(?:[A-Za-z0-9\s._/-]{0,30}>\s*)+", "", clause.strip()).strip()
     if (s.startswith(('"', "“", "'")) and s.endswith(('"', "”", "'"))):
         return True
     lower = s.lower()
@@ -1415,6 +2491,9 @@ def _annotate_declarative_clauses(
                     else:
                         status = "author_assertion"
                         prov_label = "author assertion"
+            elif _HISTORICAL_BELIEF_RE.search(stripped):
+                status = "quoted_or_attributed"
+                prov_label = "historical/attributed belief"
             elif (
                 any(stripped_lower.startswith(prefix) for prefix in _ATTRIBUTION_PREFIXES)
                 or _is_quoted_clause(stripped)
@@ -1479,7 +2558,7 @@ def _annotate_declarative_clauses(
             cur.is_contrast or is_anaphoric_verdict or is_short_pos_verdict
         )
 
-        if is_rebuttal_link or is_contrast_neg:
+        if is_rebuttal_link or is_contrast_neg or _MODEL_REJECTION_RE.search(cur_lower):
             # Verify referent: either cur overlaps claim OR precedes/follows a claim-matching premise/title
             preceding_indices: list[int] = []
             for j in range(i - 1, max(-1, i - 5), -1):
@@ -1496,6 +2575,22 @@ def _annotate_declarative_clauses(
                 or (following_matches and is_anaphoric_verdict)
             )
             if not has_referent:
+                continue
+
+            if _MODEL_REJECTION_RE.search(cur_lower) and not cur.matches_claim_topic and not _has_clause_explicit_disagreement(cur_lower):
+                for j in preceding_indices:
+                    prev = mutable[j]
+                    if prev.attribution_status == "quoted_or_attributed":
+                        mutable[j] = _AnnotatedClause(
+                            index=prev.index,
+                            text=prev.text,
+                            stripped_text=prev.stripped_text,
+                            attribution_status=prev.attribution_status,
+                            provenance_label=prev.provenance_label,
+                            is_contrast=prev.is_contrast,
+                            matches_claim_topic=prev.matches_claim_topic,
+                            superseded=True,
+                        )
                 continue
 
             if not is_balancing or is_explicit_disagree:
@@ -1712,14 +2807,83 @@ _ROTATION_VERB_RE = re.compile(
     r"axial\s+rotation|rotation\s+(?:around|on)\s+(?:its|an|own)?\s*axis)\b",
     re.IGNORECASE,
 )
+_LOCATED_IN_RE = re.compile(
+    r"(?P<subj>[A-Za-z0-9\s'\-.]{2,70}?)\s+"
+    r"(?P<neg>(?:is\s+not|isn't|are\s+not|aren't|was\s+not|wasn't|were\s+not|weren't)\s+)?"
+    r"(?:"
+    r"(?:(?:is|are|was|were)\s+(?:a\s+[A-Za-z\s-]{2,35}\s+)?)?(?:located|situated|headquartered|based|stands?|standing|positioned|erected|built)\s+(?:(?:on|along|near|at)\s+[^.,;!?]{2,45}\s+)?in\s+|"
+    r"(?:is|was)\s+(?:a|an|the)\s+(?:[A-Za-z0-9\s-]{2,45}?\s+)?(?:tower|monument|landmark|palace|museum|building|capital|city|bridge|temple|cathedral|statue|memorial|structure)\s+(?:(?:on|along|near|at)\s+[^.,;!?]{2,45}\s+)?in\s+"
+    r")"
+    r"(?:the\s+)?(?P<obj>[A-Za-z][A-Za-z0-9\s,'-]{2,55})",
+    re.IGNORECASE,
+)
+_CONTRASTIVE_NOT_TARGET_RE = re.compile(
+    r"(?:^|(?:,|–|—|\band)\s*)not\s+(?:only\s+|just\s+|merely\s+)?"
+    r"(?:in\s+|for\s+|on\s+|at\s+|against\s+|to\s+)?(?P<negated>[A-Za-z][A-Za-z0-9\s,'-]{2,50})",
+    re.IGNORECASE,
+)
 _GENERIC_SVO_RE = re.compile(
     r"^(?P<subj>[A-Za-z0-9\s'\-]{2,60}?)\s+"
     r"(?P<neg>(?:did\s+not|didn't|does\s+not|doesn't|do\s+not|don't|"
     r"was\s+not|wasn't|were\s+not|weren't|is\s+not|isn't|are\s+not|aren't|"
     r"has\s+not|hasn't|have\s+not|haven't|cannot|can't|never)\s+)?"
+    r"(?:(?:can|could|may|might|will|would|should|must)\s+)?"
     r"(?P<verb>[a-z]{3,20})\s+"
-    r"(?:(?:the|a|an|in|on|at|to|for|with|by|from|around|into|across|about)\s+)*"
+    r"(?:(?:the|a|an|all|every|most|some|in|on|at|to|for|with|by|from|around|into|across|about)\s+)*"
     r"(?P<obj>[A-Za-z0-9\s'\-]{2,80})",
+    re.IGNORECASE,
+)
+
+_COMPOSITION_RE = re.compile(
+    r"(?P<subj>[A-Za-z0-9\s'\-.]{2,90}?)\s+"
+    r"(?P<neg>(?:does\s+not|doesn't|is\s+not|isn't|are\s+not|aren't|shall\s+not|never)\s+)?"
+    r"(?:(?:is|are|shall\s+be)\s+(?:a\s+)?(?:bicameral|unicameral)(?:\s+(?:legislature|body|congress|parliament))?[,\s]*)?"
+    r"(?:(?:shall|must|will|may)\s+)?"
+    r"(?:consists?\s+of|comprises?|composed\s+of|made\s+up\s+of|divided\s+into|consisting\s+of)\s+"
+    r"(?P<obj>[A-Za-z0-9\s,'\-]{2,100})",
+    re.IGNORECASE,
+)
+_ABOLITION_STATE_RE = re.compile(
+    r"(?P<subj>[A-Za-z0-9\s'\-.]{2,70}?)\s+"
+    r"(?P<neg>(?:has\s+not|hasn't|have\s+not|haven't|did\s+not|didn't|never)\s+)?"
+    r"(?:(?:has|have|had|was|were)\s+(?:completely\s+|entirely\s+|totally\s+|effectively\s+)?)?"
+    r"(?P<verb>abolished|eliminated|repealed|terminated|disbanded|ended|banned|paid\s+off)\s+"
+    r"(?:(?:all|every|any|the|its)\s+)?(?P<obj>[A-Za-z0-9\s,'\-]{2,80})",
+    re.IGNORECASE,
+)
+_ACTIVE_COLLECTION_RE = re.compile(
+    r"(?P<subj>[A-Za-z0-9\s'\-.]{2,60}?)\s+"
+    r"(?P<neg>(?:does\s+not|doesn't|do\s+not|don't|no\s+longer)\s+)?"
+    r"(?:still\s+|currently\s+|annually\s+)?(?:collects?|levies|enforces?|imposes?|assesses?|pays?|remains?\s+in\s+effect|"
+    r"(?:is|are)\s+(?:still\s+)?(?:collected|enforced|levied|imposed|in\s+effect|required))\b"
+    r"(?:\s+(?:trillions?|billions?|millions?|\$[\d.,]+)?\s*(?:in|of|from)?\s*(?P<obj>[A-Za-z0-9\s,'\-]{2,80}))?",
+    re.IGNORECASE,
+)
+_FINANCIAL_ACTIVE_DEBT_RE = re.compile(
+    r"(?<!nonfinancial\s)(?<!household\s)(?<!corporate\s)"
+    r"(?P<target>(?:federal\s+)?(?:national|public|gross\s+federal)\s+debt(?:\s+(?:held\s+by\s+the\s+public|outstanding|of\s+the\s+united\s+states))?)\s+"
+    r"(?P<neg>(?:is\s+not|does\s+not|no\s+longer)\s+)?"
+    r"(?:(?:currently|now|today)\s+)?(?:stands?\s+at|is\s+(?:currently\s+|over\s+|more\s+than\s+|above\s+|approximately\s+)?|exceeds?|total(?:s|ed)?|reached|remains?(?:\s+at)?)\s+"
+    r"(?P<amt>\$[\d.,]+(?:\s*(?:trillion|billion|million))?)",
+    re.IGNORECASE,
+)
+_ORDINAL_ROLE_RE = re.compile(
+    r"(?P<subj>[A-Za-z][A-Za-z.\s'\-]{2,45}?)\s+"
+    r"(?P<neg>(?:was\s+not|wasn't|is\s+not|isn't|never)\s+)?"
+    r"(?:is|was|became|served\s+as|elected\s+(?:as\s+)?|inaugurated\s+(?:as\s+)?|sworn\s+in\s+(?:as\s+)?|took\s+office\s+as)\s+the\s+"
+    r"(?P<ord>\d+(?:st|nd|rd|th)|"
+    + "|".join(sorted(_WRITTEN_ORDINAL_NUMBERS.keys(), key=len, reverse=True))
+    + r")\s+(?P<role>[A-Za-z0-9\s'\-]{2,60})",
+    re.IGNORECASE,
+)
+_TERM_DURATION_RE = re.compile(
+    r"(?P<subj>[A-Za-z0-9\s'\-.]{2,70}?)\s+"
+    r"(?P<neg>(?:is\s+not|was\s+not|shall\s+not)\s+)?"
+    r"(?:(?:is|are)\s+elected\s+(?:for|to)\s+(?:a|an)\s+|"
+    r"serves?\s+(?:a|for)\s+|"
+    r"(?:shall\s+)?hold(?:s|ing)?\s+(?:his|her|the)?\s*office\s+(?:during|for)\s+(?:the\s+)?)"
+    rf"(?P<dur>(?:term|tenure)\s+of\s+(?:\d+|{_DURATION_WORDS_RE})\s+(?:years?|months?)|"
+    rf"(?:\d+|{_DURATION_WORDS_RE})\s*[-\s]\s*(?:year|yr|month)s?(?:\s+term)?)",
     re.IGNORECASE,
 )
 
@@ -1750,6 +2914,12 @@ class ClauseProposition:
         "revolution_orbit",
         "axial_rotation",
         "apparent_motion",
+        "located_in",
+        "composition",
+        "abolished_state",
+        "active_state",
+        "ordinal_role",
+        "term_duration",
         "generic_transitive",
     ]
     predicate_tokens: frozenset[str]
@@ -1758,6 +2928,169 @@ class ClauseProposition:
     is_apparent: bool
     measurement: BoundMeasurement | None
     raw_clause: str
+    ordinal_value: int | None = None
+    ordinal_dimension: str = "overall_succession"
+    duration_years: float | None = None
+
+
+_PRONOUN_OR_RELATIVE_TOKENS = frozenset(
+    {"which", "who", "whom", "whose", "it", "he", "she", "they", "them", "all", "every", "both", "each"}
+)
+_GENERIC_ORG_NOUNS = frozenset(
+    {
+        "organization",
+        "organisation",
+        "council",
+        "institute",
+        "society",
+        "association",
+        "committee",
+        "agency",
+        "foundation",
+        "center",
+        "centre",
+        "group",
+        "company",
+        "corporation",
+        "department",
+        "ministry",
+        "board",
+        "commission",
+        "scientific",
+        "research",
+        "national",
+        "international",
+        "federal",
+        "government",
+        "united",
+        "states",
+        "president",
+        "congress",
+    }
+)
+_NAMED_SPAN_CUE_RE = re.compile(
+    r"\b(?:named|called|titled|known\s+as)\s+(?P<ent>[A-Z][A-Za-z0-9'&.-]+(?:\s+[A-Z][A-Za-z0-9'&.-]+){0,5})"
+)
+_MULTI_WORD_PROPER_RE = re.compile(
+    r"\b(?!(?:The|An|A|In|On|At|By|For|From|As|Of|All|Every|Some|Many|Most|No|None|If|While|Although)\b)"
+    r"(?P<ent>[A-Z][A-Za-z0-9'-]{2,}(?:\s+(?:of|the|and|for|in)?\s*[A-Z][A-Za-z0-9'-]{2,}){1,4})"
+)
+_NON_DISTINCT_PROPER_STARTERS = frozenset(
+    {
+        "the",
+        "earth",
+        "sun",
+        "moon",
+        "mars",
+        "pacific",
+        "ocean",
+        "atlantic",
+        "indian",
+        "antibiotics",
+        "water",
+        "united",
+        "states",
+        "congress",
+        "senate",
+        "house",
+        "representatives",
+        "constitution",
+        "president",
+        "federal",
+        "minimum",
+        "wage",
+        "income",
+        "tax",
+        "national",
+        "debt",
+        "british",
+        "rule",
+        "india",
+        "germany",
+        "berlin",
+        "paris",
+        "france",
+    }
+)
+
+
+@dataclass(frozen=True)
+class NamedSubjectAnchor:
+    """Distinguishes specific named entities from generic topic keywords for D01 alignment."""
+
+    raw_name: str
+    all_tokens: frozenset[str]
+    distinct_tokens: frozenset[str]
+
+
+def _expand_entity_aliases(tokens: set[str] | frozenset[str]) -> set[str]:
+    expanded = set(tokens)
+    if {"us", "u.s.", "usa"} & expanded:
+        expanded.update({"united", "states", "us", "usa"})
+    if {"united", "states"} <= expanded:
+        expanded.update({"us", "usa"})
+    if {"uk", "u.k."} & expanded:
+        expanded.update({"united", "kingdom", "uk"})
+    return expanded
+
+
+def _extract_named_subject_anchors(claim_text: str) -> list[NamedSubjectAnchor]:
+    """Identify specific named organizations, people, or landmarks in a claim."""
+    anchors: list[NamedSubjectAnchor] = []
+    seen: set[str] = set()
+
+    for m in _NAMED_SPAN_CUE_RE.finditer(claim_text):
+        ent = m.group("ent").strip(" .,;:\"'")
+        toks = frozenset(re.findall(r"[a-z0-9]{2,}", ent.lower())) - _ENTITY_STOPWORDS
+        if not toks:
+            continue
+        distinct = frozenset(t for t in toks if t not in _GENERIC_ORG_NOUNS)
+        key = " ".join(sorted(toks))
+        if key not in seen:
+            seen.add(key)
+            anchors.append(
+                NamedSubjectAnchor(raw_name=ent, all_tokens=toks, distinct_tokens=distinct or toks)
+            )
+
+    if anchors:
+        return anchors
+
+    # Detect multi-word proper-noun subject entities before the main verb (e.g. "Zorvex Scientific Council", "Eiffel Tower", "Barack Obama")
+    for m in _MULTI_WORD_PROPER_RE.finditer(claim_text):
+        ent = m.group("ent").strip(" .,;:\"'")
+        toks = frozenset(re.findall(r"[a-z0-9]{2,}", ent.lower())) - _ENTITY_STOPWORDS
+        if len(toks) < 2:
+            continue
+        if toks <= _NON_DISTINCT_PROPER_STARTERS and not ({"eiffel", "tower"} <= toks or {"barack", "obama"} <= toks):
+            continue
+        distinct = frozenset(t for t in toks if t not in _GENERIC_ORG_NOUNS)
+        if not distinct:
+            continue
+        key = " ".join(sorted(toks))
+        if key not in seen:
+            seen.add(key)
+            anchors.append(
+                NamedSubjectAnchor(raw_name=ent, all_tokens=toks, distinct_tokens=distinct)
+            )
+    return anchors
+
+
+def _evidence_matches_named_anchors(
+    anchors: list[NamedSubjectAnchor],
+    evidence_text: str,
+) -> bool:
+    """Return True if evidence mentions the specific named entity (or clear surname/distinct core token)."""
+    if not anchors:
+        return True
+    ev_tokens = _expand_entity_aliases(re.findall(r"[a-z0-9]{2,}", evidence_text.lower()))
+    for anchor in anchors:
+        # Require at least one distinguishing core token (e.g. 'zorvex' or 'obama' or 'eiffel')
+        core_hits = anchor.distinct_tokens & ev_tokens
+        if not core_hits:
+            return False
+        if len(anchor.distinct_tokens) >= 2 and len(core_hits) < 1:
+            return False
+    return True
 
 
 def _prop_entity_tokens(raw: str) -> frozenset[str]:
@@ -1765,6 +3098,13 @@ def _prop_entity_tokens(raw: str) -> frozenset[str]:
     text = _CONTRAST_DISCOURSE_RE.sub("", text).strip()
     text = _SECTION_LABEL_RE.sub("", text).strip()
     text = _INTRO_REPORT_STRIP_RE.sub("", text).strip()
+    # Strip appositive parenthetical phrases ("Earth is one of the planets" -> "Earth")
+    text = re.sub(
+        r"\b(?:is|are|was|were)\s+(?:one\s+of\s+the\s+planets|the\s+\w+\s+planet(?:\s+from\s+the\s+\w+)?)\b",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
     # Strip leading prepositional time phrases like "In 365 days, 5 hours, the Earth"
     text = re.sub(
         r"^(?:in|after|during|every|approximately|about)\s+[^,]{1,45},\s*",
@@ -1774,7 +3114,11 @@ def _prop_entity_tokens(raw: str) -> frozenset[str]:
     )
     cleaned = re.sub(r"'s\b|’s\b", "", text.lower())
     tokens = re.findall(r"[a-z0-9]{2,}", cleaned)
-    return frozenset(tok for tok in tokens if tok not in _PROP_ENTITY_NOISE)
+    return frozenset(
+        tok
+        for tok in tokens
+        if tok not in _PROP_ENTITY_NOISE and tok not in _PRONOUN_OR_RELATIVE_TOKENS
+    )
 
 
 def _normalize_verb_stem(verb: str) -> str:
@@ -1861,9 +3205,9 @@ def _measurements_compatible(m1: BoundMeasurement, m2: BoundMeasurement, toleran
 
 
 def _clean_object_tail(raw_obj: str) -> frozenset[str]:
-    # Stop object phrase before trailing frequency/time/adverbial phrases
+    # Stop object phrase before trailing frequency/time/adverbial/contrastive phrases
     cut = re.split(
-        r"\b(?:once|every|approximately|roughly|about|around|in\s+an|in\s+a|leading|each|for|with|when)\b",
+        r"\b(?:once|every|approximately|roughly|about|around|in\s+an|in\s+a|leading|each|for|with|when|while|whereas)\b",
         raw_obj,
         maxsplit=1,
         flags=re.IGNORECASE,
@@ -1946,7 +3290,13 @@ def _extract_clause_propositions(
     if m_rev:
         raw_subj = m_rev.group("subj")
         raw_obj = m_rev.group("obj")
-        if "axis" not in raw_obj.lower() and "itself" not in raw_obj.lower():
+        core_obj_lower = re.split(
+            r"\b(?:once|every|approximately|roughly|about|in\s+an|in\s+a|leading|each|for|with|when)\b",
+            raw_obj,
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )[0].lower()
+        if "axis" not in core_obj_lower and "itself" not in core_obj_lower:
             subj_toks = _prop_entity_tokens(raw_subj) or anchor_subject
             obj_toks = _clean_object_tail(raw_obj) or anchor_object
             if subj_toks and obj_toks and subj_toks != obj_toks:
@@ -1984,6 +3334,205 @@ def _extract_clause_propositions(
                     is_apparent=False,
                     measurement=meas,
                     raw_clause=clause_text,
+                )
+            )
+            return props
+
+    # 4.5 Location predicates ("X is located in Y" or appositive "Eiffel Tower in Paris, France")
+    m_loc = _LOCATED_IN_RE.search(cleaned)
+    if m_loc:
+        subj_toks = _prop_entity_tokens(m_loc.group("subj")) or anchor_subject
+        # Keep geographic tokens without cutting at commas
+        loc_raw = re.split(
+            r"\b(?:not|rather|instead|but|while|although|which|that|for|with)\b",
+            m_loc.group("obj"),
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )[0]
+        obj_toks = _prop_entity_tokens(loc_raw)
+        if subj_toks and obj_toks and subj_toks != obj_toks:
+            props.append(
+                ClauseProposition(
+                    subject_tokens=subj_toks,
+                    predicate_type="located_in",
+                    predicate_tokens=frozenset({"located"}),
+                    object_tokens=obj_toks,
+                    is_negated=bool(m_loc.group("neg")) or clause_neg,
+                    is_apparent=False,
+                    measurement=None,
+                    raw_clause=clause_text,
+                )
+            )
+            return props
+    else:
+        for m_app_loc in re.finditer(
+            r"\b(?P<subj>[A-Z][A-Za-z0-9'\-]+(?:\s+(?:of|the|[A-Z][A-Za-z0-9'\-]+)){0,3})\s+in\s+(?:the\s+)?(?P<obj>[A-Z][A-Za-z'\-]+(?:\s+[A-Z][A-Za-z'\-]+)?(?:\s*,\s*[A-Z][A-Za-z'\-]+(?:\s+[A-Z][A-Za-z'\-]+)?)?)",
+            cleaned,
+        ):
+            subj_toks = _prop_entity_tokens(m_app_loc.group("subj"))
+            loc_raw = re.split(
+                r"\b(?:and|not|rather|instead|but|while|although|which|that|for|with)\b",
+                m_app_loc.group("obj"),
+                maxsplit=1,
+                flags=re.IGNORECASE,
+            )[0]
+            obj_toks = _prop_entity_tokens(loc_raw)
+            if subj_toks and obj_toks and subj_toks != obj_toks:
+                props.append(
+                    ClauseProposition(
+                        subject_tokens=subj_toks,
+                        predicate_type="located_in",
+                        predicate_tokens=frozenset({"located"}),
+                        object_tokens=obj_toks,
+                        is_negated=clause_neg,
+                        is_apparent=False,
+                        measurement=None,
+                        raw_clause=clause_text,
+                    )
+                )
+        if props:
+            return props
+
+    # 4.6 Composition / structural membership ("X consists of Y", "bicameral ... consisting of Senate and House")
+    m_comp = _COMPOSITION_RE.search(cleaned)
+    if m_comp:
+        subj_toks = _prop_entity_tokens(m_comp.group("subj")) or anchor_subject
+        comp_obj = re.split(
+            r"\b(?:which|that|where|while|although|established)\b",
+            m_comp.group("obj"),
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )[0]
+        obj_toks = _prop_entity_tokens(comp_obj)
+        if subj_toks and obj_toks:
+            props.append(
+                ClauseProposition(
+                    subject_tokens=subj_toks,
+                    predicate_type="composition",
+                    predicate_tokens=frozenset({"consist", "comprise"}),
+                    object_tokens=obj_toks,
+                    is_negated=bool(m_comp.group("neg")) or clause_neg,
+                    is_apparent=False,
+                    measurement=None,
+                    raw_clause=clause_text,
+                )
+            )
+            return props
+
+    # 4.7 Abolition / elimination vs active ongoing collection/debt/enforcement
+    m_debt = _FINANCIAL_ACTIVE_DEBT_RE.search(cleaned)
+    if m_debt:
+        target_toks = _clean_object_tail(m_debt.group("target"))
+        # Skip pre-2000 historical debt references ("In 1835, national debt stood at...")
+        hist_years = [int(y) for y in re.findall(r"\b(?:17|18|19)\d{2}\b", cleaned)]
+        if target_toks and not (hist_years and max(hist_years) < 2000):
+            props.append(
+                ClauseProposition(
+                    subject_tokens=anchor_subject or frozenset({"united", "states"}),
+                    predicate_type="active_state",
+                    predicate_tokens=frozenset({"active", "debt"}),
+                    object_tokens=target_toks,
+                    is_negated=bool(m_debt.group("neg")) or clause_neg,
+                    is_apparent=False,
+                    measurement=None,
+                    raw_clause=clause_text,
+                )
+            )
+            return props
+
+    m_abol = _ABOLITION_STATE_RE.search(cleaned)
+    if m_abol:
+        subj_toks = _prop_entity_tokens(m_abol.group("subj")) or anchor_subject
+        obj_toks = _clean_object_tail(m_abol.group("obj"))
+        # Guard: historical pre-2000 elimination events ("In 1835 Andrew Jackson paid off national debt")
+        hist_years = [int(y) for y in re.findall(r"\b(?:17|18|19)\d{2}\b", cleaned)]
+        if obj_toks:
+            props.append(
+                ClauseProposition(
+                    subject_tokens=subj_toks,
+                    predicate_type="abolished_state",
+                    predicate_tokens=frozenset({"abolished"}) if not (hist_years and max(hist_years) < 2000 and "debt" in obj_toks) else frozenset({"historical_abolished"}),
+                    object_tokens=obj_toks,
+                    is_negated=bool(m_abol.group("neg")) or clause_neg,
+                    is_apparent=False,
+                    measurement=None,
+                    raw_clause=clause_text,
+                )
+            )
+            return props
+
+    m_act = _ACTIVE_COLLECTION_RE.search(cleaned)
+    if m_act:
+        subj_toks = _prop_entity_tokens(m_act.group("subj")) or anchor_subject
+        obj_raw = m_act.group("obj") or m_act.group("subj")
+        obj_toks = _clean_object_tail(obj_raw)
+        if obj_toks:
+            props.append(
+                ClauseProposition(
+                    subject_tokens=subj_toks,
+                    predicate_type="active_state",
+                    predicate_tokens=frozenset({"active"}),
+                    object_tokens=obj_toks,
+                    is_negated=bool(m_act.group("neg")) or clause_neg,
+                    is_apparent=False,
+                    measurement=None,
+                    raw_clause=clause_text,
+                )
+            )
+            return props
+
+    # 4.75 Term duration ("President is elected for a four-year term" / "He shall hold his Office during the Term of four Years")
+    m_dur = _TERM_DURATION_RE.search(cleaned)
+    if m_dur:
+        subj_toks = _prop_entity_tokens(m_dur.group("subj")) or anchor_subject
+        dur_qs = _extract_bound_quantities(m_dur.group("dur"))
+        dur_years = next((q.value for q in dur_qs if q.category == "duration"), None)
+        if subj_toks and dur_years is not None:
+            props.append(
+                ClauseProposition(
+                    subject_tokens=subj_toks,
+                    predicate_type="term_duration",
+                    predicate_tokens=frozenset({"term", "duration"}),
+                    object_tokens=frozenset({"term"}),
+                    is_negated=bool(m_dur.group("neg")) or clause_neg,
+                    is_apparent=False,
+                    measurement=None,
+                    raw_clause=clause_text,
+                    duration_years=dur_years,
+                )
+            )
+            return props
+
+    # 4.8 Ordinal role assertions ("Barack Obama was the 44th President of the United States")
+    m_ord = _ORDINAL_ROLE_RE.search(cleaned)
+    if m_ord:
+        subj_toks = _prop_entity_tokens(m_ord.group("subj")) or anchor_subject
+        ord_str = m_ord.group("ord").lower()
+        ord_num = (
+            _WRITTEN_ORDINAL_NUMBERS[ord_str]
+            if ord_str in _WRITTEN_ORDINAL_NUMBERS
+            else int(re.sub(r"(?:st|nd|rd|th)$", "", ord_str))
+        )
+        role_raw = m_ord.group("role")
+        role_toks = _clean_object_tail(role_raw)
+        ord_dim = (
+            "subgroup_milestone"
+            if any(cue in role_raw.lower() for cue in _SUBGROUP_ORDINAL_CUES)
+            else "overall_succession"
+        )
+        if subj_toks and role_toks:
+            props.append(
+                ClauseProposition(
+                    subject_tokens=subj_toks,
+                    predicate_type="ordinal_role",
+                    predicate_tokens=frozenset({"ordinal_role"}),
+                    object_tokens=role_toks,
+                    is_negated=bool(m_ord.group("neg")) or clause_neg,
+                    is_apparent=False,
+                    measurement=None,
+                    raw_clause=clause_text,
+                    ordinal_value=ord_num,
+                    ordinal_dimension=ord_dim,
                 )
             )
             return props
@@ -2123,6 +3672,87 @@ def _compare_propositions(
 
         return "UNRELATED_PREDICATE", "evidence addresses a different subject or target"
 
+    # 4.5 Geographic location relation checks
+    if claim_p.predicate_type == "located_in" and ev_p.predicate_type == "located_in":
+        same_subj = _tokens_match_entity(claim_p.subject_tokens, ev_p.subject_tokens)
+        if same_subj:
+            overlap_loc = bool(claim_p.object_tokens & ev_p.object_tokens)
+            if not overlap_loc and not ev_p.is_negated and not claim_p.is_negated:
+                return "CONFLICTING", "evidence establishes a different geographic location than the claim"
+            if overlap_loc:
+                if claim_p.is_negated != ev_p.is_negated:
+                    return "CONFLICTING", "evidence reverses polarity on the same location relationship"
+                return "ALIGNED", "matching subject and geographic location"
+        return "UNRELATED_PREDICATE", "location assertion applies to a different subject"
+
+    # 4.6 Composition relation checks ("X consists of Y")
+    if claim_p.predicate_type == "composition" and ev_p.predicate_type == "composition":
+        same_subj = _tokens_match_entity(claim_p.subject_tokens, ev_p.subject_tokens)
+        if same_subj:
+            shared_parts = claim_p.object_tokens & ev_p.object_tokens
+            missing_parts = claim_p.object_tokens - ev_p.object_tokens
+            if len(shared_parts) >= max(1, len(claim_p.object_tokens) // 2) and len(missing_parts) <= 1:
+                if claim_p.is_negated != ev_p.is_negated:
+                    return "CONFLICTING", "evidence reverses polarity on the structural composition"
+                return "ALIGNED", "matching subject and structural composition components"
+            if not shared_parts and not ev_p.is_negated and not claim_p.is_negated:
+                return "UNRELATED_PREDICATE", "composition description refers to different parts"
+        return "UNRELATED_PREDICATE", "composition assertion applies to a different subject"
+
+    # 4.7 Abolition vs ongoing active collection/existence (debt vs deficit & present vs historical guarded)
+    if claim_p.predicate_type == "abolished_state" and ev_p.predicate_type == "active_state":
+        # Never equate annual budget deficit with national/public debt
+        if ("debt" in claim_p.object_tokens and "deficit" in ev_p.object_tokens and "debt" not in ev_p.object_tokens):
+            return "UNRELATED_PREDICATE", "evidence discusses budget deficit rather than total debt"
+        shared_target = claim_p.object_tokens & ev_p.object_tokens
+        if len(shared_target) >= min(2, len(claim_p.object_tokens)) and not ev_p.is_negated and not claim_p.is_negated:
+            return (
+                "CONFLICTING",
+                "evidence confirms the claimed program/debt/tax remains active or outstanding rather than eliminated",
+            )
+        return None
+    if claim_p.predicate_type == "abolished_state" and ev_p.predicate_type == "abolished_state":
+        if "historical_abolished" in ev_p.predicate_tokens and "historical_abolished" not in claim_p.predicate_tokens:
+            return "UNRELATED_PREDICATE", "historical debt payoff event does not verify present-day elimination"
+        shared_target = claim_p.object_tokens & ev_p.object_tokens
+        if len(shared_target) >= min(2, len(claim_p.object_tokens)):
+            if claim_p.is_negated != ev_p.is_negated:
+                return "CONFLICTING", "evidence reverses polarity on whether the subject was abolished"
+            return "ALIGNED", "matching abolition assertion"
+
+    # 4.75 Term duration equivalence ("four-year term" == "Term of four Years" == "48 months")
+    if claim_p.predicate_type == "term_duration" and ev_p.predicate_type == "term_duration":
+        same_subj = _tokens_match_entity(claim_p.subject_tokens, ev_p.subject_tokens)
+        if same_subj and claim_p.duration_years is not None and ev_p.duration_years is not None:
+            if abs(claim_p.duration_years - ev_p.duration_years) <= 0.05 and claim_p.is_negated == ev_p.is_negated:
+                return "ALIGNED", f"matching officeholder subject and equivalent term duration ({ev_p.duration_years:g} years)"
+            if abs(claim_p.duration_years - ev_p.duration_years) > 0.05 and not ev_p.is_negated and not claim_p.is_negated:
+                return (
+                    "CONFLICTING",
+                    f"conflicting term duration ({ev_p.duration_years:g} years vs claimed {claim_p.duration_years:g} years)",
+                )
+        return "UNRELATED_PREDICATE", "term duration refers to a different office or condition"
+
+    # 4.8 Ordinal role assertions ("Barack Obama was the 44th president")
+    if claim_p.predicate_type == "ordinal_role" and ev_p.predicate_type == "ordinal_role":
+        if claim_p.ordinal_dimension != ev_p.ordinal_dimension:
+            return "UNRELATED_PREDICATE", "ordinal describes a subgroup/demographic milestone rather than overall succession"
+        same_role = bool(claim_p.object_tokens & ev_p.object_tokens)
+        same_subj = _tokens_match_entity(claim_p.subject_tokens, ev_p.subject_tokens)
+        if same_role and same_subj:
+            if claim_p.ordinal_value == ev_p.ordinal_value and claim_p.is_negated == ev_p.is_negated:
+                return "ALIGNED", f"matching subject, role, and ordinal position (#{claim_p.ordinal_value})"
+            return (
+                "CONFLICTING",
+                f"conflicting ordinal position (#{ev_p.ordinal_value} vs claimed #{claim_p.ordinal_value}) or polarity for the same person and role",
+            )
+        if same_role and not same_subj and claim_p.ordinal_value == ev_p.ordinal_value and not ev_p.is_negated and not claim_p.is_negated:
+            return (
+                "CONFLICTING",
+                f"evidence attributes ordinal role #{claim_p.ordinal_value} to a different person/entity",
+            )
+        return "UNRELATED_PREDICATE", "ordinal assertion addresses a different role or position"
+
     # 5. General transitive SVO relation checks
     if claim_p.predicate_type == "generic_transitive" and ev_p.predicate_type == "generic_transitive":
         pred_match = bool(claim_p.predicate_tokens & ev_p.predicate_tokens)
@@ -2143,6 +3773,8 @@ def _compare_propositions(
                     "CONFLICTING",
                     f"conflicting measurement ({ev_p.measurement.raw_text} vs claimed {claim_p.measurement.raw_text})",
                 )
+        if pred_match and same_subj and not same_obj and not (claim_p.object_tokens <= ev_p.object_tokens):
+            return "UNRELATED_PREDICATE", "evidence discusses a different target object than the claim"
         if pred_match and swapped and (claim_p.predicate_tokens & _ASYMMETRIC_GENERIC_VERBS) and not ev_p.is_negated:
             if not claim_p.is_negated:
                 return "CONFLICTING", "evidence reverses the subject and object roles for an asymmetric predicate"
@@ -2166,8 +3798,10 @@ class EvidenceAnalyzer:
         claim_text = claim.cleaned_claim
         claim_lower = claim_text.lower()
         claim_tokens = _content_tokens(claim_text)
+        claim_subject_anchors = _extract_named_subject_anchors(claim_text)
         claim_roles = _infer_event_roles(claim_lower)
         claim_dates = _extract_dates(claim_text)
+        claim_quantities = _extract_bound_quantities(claim_text)
         claim_metrics = _extract_quantitative_metrics(claim_text)
         claim_comparatives = _extract_comparative_relations(claim_text)
         claim_propositions = _extract_clause_propositions(claim_text)
@@ -2224,15 +3858,31 @@ class EvidenceAnalyzer:
         clause_props: dict[int, list[ClauseProposition]] = {}
         anchor_subj: frozenset[str] = frozenset()
         anchor_obj: frozenset[str] = frozenset()
-        for ac in annotated_clauses:
+        for idx_ac, ac in enumerate(annotated_clauses):
             rels = _extract_comparative_relations(ac.text, anchor=anchor_rel)
             clause_rels[ac.index] = rels
             if rels and not rels[0].is_unary_baseline:
                 anchor_rel = rels[0]
 
+            eff_anchor_subj = anchor_subj
+            if idx_ac > 0 and re.match(
+                r"^(?:which|who|whom|whose|he|she|it|they)\b",
+                ac.text.strip(),
+                re.IGNORECASE,
+            ):
+                prev_text = annotated_clauses[idx_ac - 1].text.strip().rstrip(".!?")
+                m_tail = re.search(
+                    r"\b(?:in|by|into|on|to)\s+(?:a|an|the)?\s*(?P<np>[A-Z][A-Za-z0-9\s,'\-]{2,70})$",
+                    prev_text,
+                )
+                tail_str = m_tail.group("np") if m_tail else " ".join(prev_text.split()[-7:])
+                tail_toks = _prop_entity_tokens(tail_str)
+                if tail_toks:
+                    eff_anchor_subj = tail_toks
+
             props = _extract_clause_propositions(
                 ac.text,
-                anchor_subject=anchor_subj,
+                anchor_subject=eff_anchor_subj,
                 anchor_object=anchor_obj,
             )
             clause_props[ac.index] = props
@@ -2266,11 +3916,50 @@ class EvidenceAnalyzer:
                 ),
             )
 
+        # D01 Mandatory Named-Entity & Event Alignment Gate:
+        # Generic keyword overlap must never support or refute a claim targeting an unmentioned organization/person/event.
+        if claim_subject_anchors and not _evidence_matches_named_anchors(
+            claim_subject_anchors, combined_text
+        ):
+            missing_names = ", ".join(a.raw_name for a in claim_subject_anchors[:2])
+            return ClassifiedEvidence(
+                evidence=evidence,
+                classification="NEUTRAL",
+                directness="indirect",
+                classification_reason=(
+                    f"Retrieved source discusses other entities or events and does not mention claimed subject "
+                    f"({missing_names}): \"{_quote_snippet(author_clauses[0].text)}\"."
+                ),
+            )
+
+        # Precompute shared entity context for coordinated milestone participle clauses
+        # (e.g. "## The Constitution" + "Written in 1787", "ratified in 1788", "in operation since 1789, the U.S. Constitution...")
+        milestone_head_re = re.compile(
+            r"^(?:written|drafted|authored|composed|framed|signed|ratified|adopted|enacted|passed|"
+            r"founded|established|incorporated|announced|unveiled|released|launched|"
+            r"in\s+operation|took\s+effect|came\s+into\s+force|entered\s+into\s+force)\b",
+            re.IGNORECASE,
+        )
+        milestone_context_tokens: dict[int, set[str]] = {}
+        heading_toks = _content_tokens(heading_or_title_text)
+        for pos, ac in enumerate(annotated_clauses):
+            if milestone_head_re.match(ac.stripped_text):
+                ctx_toks = set(heading_toks)
+                if pos > 0:
+                    ctx_toks |= _content_tokens(annotated_clauses[pos - 1].text)
+                for nxt_pos in range(pos + 1, min(len(annotated_clauses), pos + 3)):
+                    ctx_toks |= _content_tokens(annotated_clauses[nxt_pos].text)
+                milestone_context_tokens[ac.index] = ctx_toks
+
         # Prioritize author conclusions/endorsements and high-overlap topic clauses without assuming last sentence wins
         scored_author: list[tuple[int, float, _AnnotatedClause]] = []
         for ac in author_clauses:
-            c_ratio = len(claim_tokens & _content_tokens(ac.text)) / max(1, len(claim_tokens))
-            if ac.matches_claim_topic or ac.attribution_status in (
+            eff_tokens = _content_tokens(ac.text) | milestone_context_tokens.get(ac.index, set())
+            c_ratio = len(claim_tokens & eff_tokens) / max(1, len(claim_tokens))
+            matches_with_ctx = ac.matches_claim_topic or (
+                ac.index in milestone_context_tokens and len(claim_tokens & eff_tokens) >= 2
+            )
+            if matches_with_ctx or ac.attribution_status in (
                 "author_conclusion_rebuttal",
                 "author_endorsement",
             ) or clause_rels.get(ac.index):
@@ -2413,7 +4102,7 @@ class EvidenceAnalyzer:
             for ac in conclusive_annotated
             if ac.matches_claim_topic
             and _has_direct_predicate_negation(ac.stripped_text.lower()) != claim_has_pred_neg
-            and not (claim_propositions and ac.index in prop_unrelated_ids)
+            and not (claim_propositions and ac.index in (prop_unrelated_ids | prop_aligned_ids))
         ]
 
         all_supporting_signals = list(dict.fromkeys(agree_clauses + affirmative_assertions))
@@ -2489,16 +4178,34 @@ class EvidenceAnalyzer:
                     ),
                 )
             if prop_aligned and not prop_conflicting and not claim_dates:
-                dec_ac, dec_detail = prop_aligned[0]
-                return ClassifiedEvidence(
-                    evidence=evidence,
-                    classification="SUPPORTING",
-                    directness="direct",
-                    classification_reason=(
-                        f"Evidence aligns with claim via {dec_detail} ({shared_label}): "
-                        f"\"{_quote_snippet(dec_ac.text)}\" [Frame: {dec_ac.provenance_label}]."
-                    ),
+                step25_quantities = _extract_bound_quantities(conclusive_text)
+                step25_qmatch, step25_qconflict = _compare_bound_quantities(
+                    claim_quantities,
+                    step25_quantities,
+                    claim_lower=claim_lower,
                 )
+                if step25_qconflict is not None:
+                    ev_q, cl_q = step25_qconflict
+                    return ClassifiedEvidence(
+                        evidence=evidence,
+                        classification="CONTRADICTING",
+                        directness="direct",
+                        classification_reason=(
+                            f"Matching sentence reports conflicting bound quantity ({ev_q.raw_text} vs claimed {cl_q.raw_text}): "
+                            f"\"{_quote_snippet(primary_sentence)}\" [Frame: {primary_ac.provenance_label}]."
+                        ),
+                    )
+                if not claim_quantities or step25_qmatch:
+                    dec_ac, dec_detail = prop_aligned[0]
+                    return ClassifiedEvidence(
+                        evidence=evidence,
+                        classification="SUPPORTING",
+                        directness="direct",
+                        classification_reason=(
+                            f"Evidence aligns with claim via {dec_detail} ({shared_label}): "
+                            f"\"{_quote_snippet(dec_ac.text)}\" [Frame: {dec_ac.provenance_label}]."
+                        ),
+                    )
             if physical_motion_claim:
                 if prop_unrelated:
                     rel_ac, rel_detail = prop_unrelated[0]
@@ -2555,11 +4262,14 @@ class EvidenceAnalyzer:
                 if not clause_dates:
                     continue
                 clause_roles = _infer_event_roles(clause.lower())
-                c_ratio = len(claim_tokens & _content_tokens(clause)) / max(1, len(claim_tokens))
+                clause_eff_tokens = _content_tokens(clause) | milestone_context_tokens.get(ac.index, set())
+                c_ratio = len(claim_tokens & clause_eff_tokens) / max(1, len(claim_tokens))
 
                 for cd in claim_dates:
+                    eff_claim_roles = cd.event_roles or claim_roles
                     for ev_date in clause_dates:
-                        if cd.matches(ev_date) and _roles_compatible(claim_roles, clause_roles):
+                        eff_ev_roles = ev_date.event_roles or clause_roles
+                        if cd.matches(ev_date) and _roles_compatible(eff_claim_roles, eff_ev_roles):
                             matched_date_ac = ac
                             matched_date_str = ev_date.format_short()
                             break
@@ -2571,11 +4281,14 @@ class EvidenceAnalyzer:
                 # Candidate date conflict ONLY if compatible event role and substantial topical overlap
                 if (
                     conflicting_date_candidate is None
-                    and _roles_compatible(claim_roles, clause_roles)
                     and c_ratio >= 0.45
                 ):
                     for cd in claim_dates:
+                        eff_claim_roles = cd.event_roles or claim_roles
                         for ev_date in clause_dates:
+                            eff_ev_roles = ev_date.event_roles or clause_roles
+                            if not _roles_compatible(eff_claim_roles, eff_ev_roles):
+                                continue
                             if not cd.matches(ev_date):
                                 conflicting_date_candidate = (
                                     ev_date.format_short(),
@@ -2598,10 +4311,76 @@ class EvidenceAnalyzer:
                     ),
                 )
 
-        # 5. Quantitative numeric consistency (non-date, non-identifier figures only)
-        focus_metrics = _extract_quantitative_metrics(conclusive_text)
-        numeric_match = bool(claim_metrics and (claim_metrics & focus_metrics))
-        if claim_metrics and focus_metrics and not numeric_match and overlap_ratio >= 0.35:
+        # Scope Steps 4/5/6 fallback checks to topic-matching clauses so unrelated snippet sentences
+        # cannot override a directly aligned assertion (D07/D10).
+        topic_scoped_clauses = [ac for ac in conclusive_annotated if ac.matches_claim_topic] or conclusive_annotated
+        scoped_focus_text = " ".join(ac.text for ac in topic_scoped_clauses)
+
+        # 5. Quantitative numeric & bound-quantity consistency (non-date, non-identifier figures)
+        focus_quantities = _extract_bound_quantities(scoped_focus_text)
+        zero_claim = _extract_zero_quantity_claim(claim_text)
+        if zero_claim is not None:
+            for ac in conclusive_annotated:
+                clause_low = ac.stripped_text.lower()
+                # Never contradict using negated clauses ("has not eliminated", "does not hold")
+                if _has_direct_predicate_negation(clause_low):
+                    continue
+                # Respect geographic entity boundary (e.g., U.S. claim vs foreign sovereign debt)
+                if zero_claim.requires_us_scope:
+                    has_foreign = any(fc in clause_low for fc in _FOREIGN_SOVEREIGN_COUNTRIES)
+                    has_us = any(k in clause_low for k in ("united states", "u.s.", "u.s ", "us ", "federal", "treasury", "american"))
+                    if has_foreign and not has_us:
+                        continue
+                clause_qs = _extract_bound_quantities(ac.text)
+                for eq in clause_qs:
+                    if eq.value <= 0 or eq.is_exception_scope:
+                        continue
+                    if zero_claim.bound_quantity.category != eq.category:
+                        continue
+                    if not _metric_scopes_compatible(zero_claim.bound_quantity, eq):
+                        continue
+                    if not zero_claim.bound_quantity.is_projection and eq.is_projection:
+                        continue
+                    # Reject stale historical evidence (< 2020) when claim asserts current elimination without specifying historical year
+                    if zero_claim.bound_quantity.measurement_year is None and eq.measurement_year is not None and eq.measurement_year < 2020:
+                        continue
+                    return ClassifiedEvidence(
+                        evidence=evidence,
+                        classification="CONTRADICTING",
+                        directness="direct",
+                        classification_reason=(
+                            f"Aligned current source reports a positive {eq.metric_scope.replace('_', ' ')} quantity "
+                            f"({eq.raw_text}) contradicting the claimed elimination/zero state: "
+                            f"\"{_quote_snippet(ac.text)}\" [Frame: {ac.provenance_label}]."
+                        ),
+                    )
+
+        bound_match, bound_conflict = _compare_bound_quantities(
+            claim_quantities,
+            focus_quantities,
+            claim_lower=claim_lower,
+        )
+        if bound_conflict is not None and overlap_ratio >= 0.35:
+            ev_q, cl_q = bound_conflict
+            return ClassifiedEvidence(
+                evidence=evidence,
+                classification="CONTRADICTING",
+                directness="direct",
+                classification_reason=(
+                    f"Matching sentence reports conflicting bound quantity ({ev_q.raw_text} vs claimed {cl_q.raw_text}): "
+                    f"\"{_quote_snippet(topic_scoped_clauses[0].text)}\" [Frame: {topic_scoped_clauses[0].provenance_label}]."
+                ),
+            )
+
+        focus_metrics = _extract_quantitative_metrics(scoped_focus_text)
+        numeric_match = bound_match or bool(claim_metrics and (claim_metrics & focus_metrics))
+        if (
+            not claim_quantities
+            and claim_metrics
+            and focus_metrics
+            and not numeric_match
+            and overlap_ratio >= 0.35
+        ):
             claim_m_str = ", ".join(sorted(claim_metrics)[:3])
             focus_m_str = ", ".join(sorted(focus_metrics)[:3])
             return ClassifiedEvidence(
@@ -2610,12 +4389,29 @@ class EvidenceAnalyzer:
                 directness="direct",
                 classification_reason=(
                     f"Matching sentence reports conflicting quantitative figures ({focus_m_str} vs claimed {claim_m_str}): "
-                    f"\"{_quote_snippet(primary_sentence)}\" [Frame: {primary_ac.provenance_label}]."
+                    f"\"{_quote_snippet(topic_scoped_clauses[0].text)}\" [Frame: {topic_scoped_clauses[0].provenance_label}]."
                 ),
             )
 
-        # 6. Sentence-scoped predicate negation polarity check
+        # 6. Sentence-scoped predicate negation & contrastive ", not Y" exclusion check
         claim_has_pred_neg = _has_direct_predicate_negation(claim_lower)
+        for ac in conclusive_annotated:
+            m_cnot = _CONTRASTIVE_NOT_TARGET_RE.search(ac.text.strip())
+            if m_cnot and not claim_has_pred_neg:
+                neg_phrase = m_cnot.group("negated").lower()
+                if not any(b in ac.text.lower() for b in _BENIGN_NEGATION_IDIOMS):
+                    neg_shared = claim_tokens & _content_tokens(neg_phrase)
+                    if len(neg_shared) >= 2 or (len(neg_shared) == 1 and len(claim_tokens) <= 3):
+                        return ClassifiedEvidence(
+                            evidence=evidence,
+                            classification="CONTRADICTING",
+                            directness="direct",
+                            classification_reason=(
+                                f"Source explicitly excludes the claimed target via contrastive negation ({', '.join(sorted(neg_shared))}): "
+                                f"\"{_quote_snippet(ac.text)}\" [Frame: {ac.provenance_label}]."
+                            ),
+                        )
+
         negating_ac: _AnnotatedClause | None = None
         for ac in conclusive_annotated:
             sent = ac.text
@@ -2634,6 +4430,41 @@ class EvidenceAnalyzer:
                 ),
             )
 
+        # Check for critical qualifying scope omitted from claim (missing-context / replica / conditional trap)
+        missing_ctx = detect_missing_context_restriction(claim_text, combined_text)
+        if missing_ctx:
+            excerpt_low = combined_text.lower()
+            negates_scope = any(
+                phrase in excerpt_low
+                for phrase in (
+                    "not tested in humans",
+                    "not yet shown in humans",
+                    "no longer in effect",
+                    "later reversed",
+                    "subsequently overturned",
+                    "before it was repealed",
+                )
+            )
+            if negates_scope:
+                return ClassifiedEvidence(
+                    evidence=evidence,
+                    classification="CONTRADICTING",
+                    directness="direct",
+                    classification_reason=(
+                        f"Missing qualifying context conflicts with unqualified claim ({missing_ctx}): "
+                        f"\"{_quote_snippet(primary_sentence)}\" [Frame: {primary_ac.provenance_label}]."
+                    ),
+                )
+            return ClassifiedEvidence(
+                evidence=evidence,
+                classification="NEUTRAL",
+                directness="indirect",
+                classification_reason=(
+                    f"Missing qualifying context ({missing_ctx}) prevents direct endorsement of the unqualified claim: "
+                    f"\"{_quote_snippet(primary_sentence)}\" [Frame: {primary_ac.provenance_label}]."
+                ),
+            )
+
         # 7. Direct assertion requirement for SUPPORTING classification
         has_corroboration = any(p in conclusive_lower for p in _CORROBORATION_PHRASES)
         decl_overlap = len(claim_tokens & _content_tokens(conclusive_text)) / max(1, len(claim_tokens))
@@ -2642,9 +4473,27 @@ class EvidenceAnalyzer:
         )
         decisive_ac = matched_date_ac if matched_date_ac is not None else primary_ac
         decisive_quote = decisive_ac.text
+        decisive_eff_tokens = _content_tokens(decisive_quote) | milestone_context_tokens.get(decisive_ac.index, set())
+        decisive_shared_count = len(claim_tokens & decisive_eff_tokens)
+        min_clause_shared = min(3, len(claim_tokens))
+
+        if decisive_ac.index in prop_mismatched_ids:
+            return ClassifiedEvidence(
+                evidence=evidence,
+                classification="NEUTRAL",
+                directness="indirect",
+                classification_reason=(
+                    f"Source addresses a different target or relationship ({shared_label}) without verifying the claim: "
+                    f"\"{_quote_snippet(decisive_quote)}\" [Frame: {decisive_ac.provenance_label}]."
+                ),
+            )
 
         if claim_dates:
-            if matched_date_ac is not None and (has_corroboration or decl_overlap >= 0.4):
+            if (
+                matched_date_ac is not None
+                and (has_corroboration or decl_overlap >= 0.4)
+                and decisive_shared_count >= min_clause_shared
+            ):
                 return ClassifiedEvidence(
                     evidence=evidence,
                     classification="SUPPORTING",
@@ -2667,7 +4516,27 @@ class EvidenceAnalyzer:
                     ),
                 )
         else:
-            if (has_corroboration or numeric_match) and primary_clause_overlap >= 0.3:
+            requires_quantity_match = bool(claim_quantities)
+            requires_structured_relation = any(
+                p.predicate_type in {"located_in", "abolished_state", "term_duration", "composition"}
+                for p in claim_propositions
+            )
+            if requires_quantity_match and not bound_match:
+                return ClassifiedEvidence(
+                    evidence=evidence,
+                    classification="NEUTRAL",
+                    directness="indirect",
+                    classification_reason=(
+                        f"Source discusses the subject ({shared_label}) without stating or verifying the claimed quantity: "
+                        f"\"{_quote_snippet(decisive_quote)}\" [Frame: {decisive_ac.provenance_label}]."
+                    ),
+                )
+            if (
+                (not requires_structured_relation or bool(prop_aligned))
+                and (has_corroboration or numeric_match)
+                and primary_clause_overlap >= 0.45
+                and decisive_shared_count >= min_clause_shared
+            ):
                 basis = "matching figures and aligned terms" if numeric_match else "corroborating assertion terms"
                 return ClassifiedEvidence(
                     evidence=evidence,
@@ -2681,7 +4550,13 @@ class EvidenceAnalyzer:
             is_search_url = bool(
                 re.search(r"(?:\?search=|\?q=|/search(?:[/?]|$))", (evidence.url or "").lower())
             )
-            if not is_search_url and primary_clause_overlap >= 0.65:
+            if (
+                not is_search_url
+                and not requires_quantity_match
+                and not requires_structured_relation
+                and primary_clause_overlap >= 0.65
+                and decisive_shared_count >= min_clause_shared
+            ):
                 return ClassifiedEvidence(
                     evidence=evidence,
                     classification="SUPPORTING",
@@ -2711,8 +4586,119 @@ class EvidenceAnalyzer:
         provider_name: str,
         is_mock: bool,
         provider_error: str | None = None,
+        reference_year: int | None = None,
     ) -> ClaimAssessmentResult:
-        classified = [self.classify_item(claim, item) for item in evidence_list]
+        claim_temporality = analyze_claim_temporality(
+            claim.cleaned_claim, reference_year=reference_year
+        )
+        temporal_res = assess_evidence_temporality(
+            claim_temporality, evidence_list, reference_year=reference_year
+        )
+
+        # Evaluate compound factual components conservatively when >1 verifiable clause exists
+        components_text = split_compound_claim_components(claim.cleaned_claim)
+        component_results: list[ComponentAssessmentResult] = []
+        raw_classified = [self.classify_item(claim, item) for item in evidence_list]
+
+        if len(components_text) >= 2 and evidence_list:
+            per_item_component_hits: dict[str, list[tuple[int, str, ClassifiedEvidence]]] = {}
+            for idx, comp_text in enumerate(components_text):
+                comp_draft = ExtractedClaimDraft(
+                    claim_id=f"{claim.claim_id}-c{idx}",
+                    claim_index=idx,
+                    original_text=comp_text,
+                    cleaned_claim=comp_text,
+                    search_query=claim.search_query,
+                )
+                comp_items = [self.classify_item(comp_draft, item) for item in evidence_list]
+                comp_sup = [c for c in comp_items if c.classification == "SUPPORTING"]
+                comp_con = [c for c in comp_items if c.classification == "CONTRADICTING"]
+
+                for ci in comp_items:
+                    if ci.classification in ("SUPPORTING", "CONTRADICTING"):
+                        per_item_component_hits.setdefault(ci.evidence.evidence_id, []).append(
+                            (idx + 1, comp_text, ci)
+                        )
+
+                if comp_sup and comp_con:
+                    c_verdict: AssessmentVerdict = "MIXED_EVIDENCE"
+                    c_expl = (
+                        f"Component {idx + 1} has conflicting evidence ({len(comp_sup)} supporting, {len(comp_con)} contradicting)."
+                    )
+                elif comp_con:
+                    c_verdict = "CONTRADICTED"
+                    c_expl = f"Component {idx + 1} contradicted by {len(comp_con)} source(s)."
+                elif comp_sup:
+                    c_verdict = "SUPPORTED"
+                    c_expl = f"Component {idx + 1} supported by {len(comp_sup)} source(s)."
+                else:
+                    c_verdict = "INSUFFICIENT_EVIDENCE"
+                    c_expl = f"Component {idx + 1} lacks direct supporting or contradicting evidence."
+
+                component_results.append(
+                    ComponentAssessmentResult(
+                        component_index=idx,
+                        component_text=comp_text,
+                        verdict=c_verdict,
+                        explanation=c_expl,
+                        supporting_sources=[
+                            f"{c.evidence.publisher} ({c.evidence.normalized_domain})" for c in comp_sup
+                        ],
+                        contradicting_sources=[
+                            f"{c.evidence.publisher} ({c.evidence.normalized_domain})" for c in comp_con
+                        ],
+                    )
+                )
+
+            # Reconcile item-level stance when a compound sentence split clarifies component evidence
+            reconciled: list[ClassifiedEvidence] = []
+            for base_item in raw_classified:
+                hits = per_item_component_hits.get(base_item.evidence.evidence_id, [])
+                if base_item.classification in ("NEUTRAL", "INSUFFICIENT_INFORMATION") and hits:
+                    con_hits = [h for h in hits if h[2].classification == "CONTRADICTING"]
+                    sup_hits = [h for h in hits if h[2].classification == "SUPPORTING"]
+                    chosen_idx, _, chosen_ci = con_hits[0] if con_hits else sup_hits[0]
+                    reconciled.append(
+                        ClassifiedEvidence(
+                            evidence=base_item.evidence,
+                            classification=chosen_ci.classification,
+                            directness=chosen_ci.directness,
+                            classification_reason=f"[Component #{chosen_idx}] {chosen_ci.classification_reason}",
+                            temporal_relevance=temporal_res.item_tags.get(base_item.evidence.evidence_id),
+                        )
+                    )
+                else:
+                    reconciled.append(base_item)
+            raw_classified = reconciled
+        elif len(components_text) >= 2:
+            for idx, comp_text in enumerate(components_text):
+                component_results.append(
+                    ComponentAssessmentResult(
+                        component_index=idx,
+                        component_text=comp_text,
+                        verdict="INSUFFICIENT_EVIDENCE",
+                        explanation=f"Component {idx + 1} could not be verified (no evidence retrieved).",
+                        supporting_sources=[],
+                        contradicting_sources=[],
+                    )
+                )
+
+        # Annotate every ClassifiedEvidence with temporal_relevance and persist inside source_metadata
+        classified: list[ClassifiedEvidence] = []
+        for c in raw_classified:
+            t_tag = temporal_res.item_tags.get(c.evidence.evidence_id)
+            if isinstance(c.evidence.source_metadata, dict):
+                c.evidence.source_metadata["temporal_relevance"] = t_tag
+            classified.append(
+                ClassifiedEvidence(
+                    evidence=c.evidence,
+                    classification=c.classification,
+                    directness=c.directness,
+                    classification_reason=c.classification_reason,
+                    temporal_relevance=t_tag,
+                )
+            )
+
         supporting = [c for c in classified if c.classification == "SUPPORTING"]
         contradicting = [c for c in classified if c.classification == "CONTRADICTING"]
         neutral = [c for c in classified if c.classification == "NEUTRAL"]
@@ -2727,6 +4713,11 @@ class EvidenceAnalyzer:
         }
         unique_publisher_count = len(unique_publishers)
         syndicated_count = sum(1 for c in classified if c.evidence.is_syndicated_duplicate)
+        shared_origins = [
+            c.evidence.shared_origin_source
+            for c in classified
+            if c.evidence.is_syndicated_duplicate and c.evidence.shared_origin_source
+        ]
 
         sup_publishers = {
             c.evidence.normalized_domain
@@ -2790,6 +4781,12 @@ class EvidenceAnalyzer:
             limitations.append(
                 "One or more retrieved sources lack verified publication dates."
             )
+        if temporal_res.is_time_sensitive and temporal_res.temporal_status in (
+            "potentially_outdated_evidence",
+            "mixed_temporal_evidence",
+            "undated_current_claim",
+        ):
+            limitations.append(temporal_res.summary)
         if total_count > 0 and relevant_primary_count == 0:
             limitations.append(primary_coverage_note)
         if total_count > unique_publisher_count and unique_publisher_count > 0:
@@ -2798,25 +4795,69 @@ class EvidenceAnalyzer:
             )
         if syndicated_count > 0:
             limitations.append(
-                f"Detected {syndicated_count} likely syndicated or near-duplicate source(s); excluded from independent publisher counts."
+                f"Detected {syndicated_count} likely syndicated or shared-origin source(s); excluded from independent publisher counts."
             )
 
         n_sup = len(supporting)
         n_con = len(contradicting)
         n_neu = len(neutral)
+        comp_verdicts = [comp.verdict for comp in component_results]
+        has_comp_mixed = (
+            ("SUPPORTED" in comp_verdicts and "CONTRADICTED" in comp_verdicts)
+            or ("MIXED_EVIDENCE" in comp_verdicts)
+        )
+        has_comp_unverified_only = (
+            len(component_results) >= 2
+            and "SUPPORTED" in comp_verdicts
+            and "CONTRADICTED" not in comp_verdicts
+            and "MIXED_EVIDENCE" not in comp_verdicts
+            and "INSUFFICIENT_EVIDENCE" in comp_verdicts
+        )
 
-        if n_sup > 0 and n_con > 0:
+        # Keep MIXED_EVIDENCE (active conflict / mixed components) strictly distinct from INSUFFICIENT_EVIDENCE
+        if has_comp_mixed or (n_sup > 0 and n_con > 0):
             verdict: AssessmentVerdict = "MIXED_EVIDENCE"
+            if has_comp_mixed:
+                sup_c = sum(1 for v in comp_verdicts if v == "SUPPORTED")
+                con_c = sum(1 for v in comp_verdicts if v == "CONTRADICTED")
+                unv_c = sum(1 for v in comp_verdicts if v == "INSUFFICIENT_EVIDENCE")
+                explanation = (
+                    f"Compound claim is partially true: {sup_c} component(s) supported and {con_c} contradicted"
+                    + (f" ({unv_c} unverified)." if unv_c else ".")
+                )
+                coverage = f"Partially true compound claim ({sup_c} supported, {con_c} contradicted, {unv_c} unverified)"
+            else:
+                explanation = (
+                    f"Retrieved {n_sup} supporting ({unique_sup_pub} unique publisher(s)) and "
+                    f"{n_con} contradicting ({unique_con_pub} unique publisher(s)) direct source(s); "
+                    f"sources genuinely conflict on this claim"
+                    + (f" ({n_neu} neutral/uncertain)." if n_neu > 0 else ".")
+                )
+                coverage = (
+                    f"Conflicting evidence ({n_sup} supporting / {unique_sup_pub} publisher(s), "
+                    f"{n_con} contradicting / {unique_con_pub} publisher(s), {n_neu} neutral)"
+                )
+        elif has_comp_unverified_only:
+            verdict = "INSUFFICIENT_EVIDENCE"
+            sup_c = sum(1 for v in comp_verdicts if v == "SUPPORTED")
+            unv_c = sum(1 for v in comp_verdicts if v == "INSUFFICIENT_EVIDENCE")
             explanation = (
-                f"Retrieved {n_sup} supporting ({unique_sup_pub} unique publisher(s)) and "
-                f"{n_con} contradicting ({unique_con_pub} unique publisher(s)) direct source(s); "
-                f"sources genuinely conflict on this claim"
-                + (f" ({n_neu} neutral/uncertain)." if n_neu > 0 else ".")
+                f"Partially supported only: {sup_c} factual component(s) matched supporting evidence, "
+                f"but {unv_c} component(s) lack verifiable direct evidence; full claim cannot be confirmed."
             )
-            coverage = (
-                f"Conflicting evidence ({n_sup} supporting / {unique_sup_pub} publisher(s), "
-                f"{n_con} contradicting / {unique_con_pub} publisher(s), {n_neu} neutral)"
+            coverage = f"Incomplete component verification ({sup_c} supported, {unv_c} unverified)"
+        elif (
+            temporal_res.is_time_sensitive
+            and temporal_res.temporal_status == "potentially_outdated_evidence"
+            and n_sup > 0
+            and n_con == 0
+        ):
+            verdict = "INSUFFICIENT_EVIDENCE"
+            explanation = (
+                f"Only outdated sources (prior to {temporal_res.reference_year - 1}) matched this time-sensitive "
+                "current-state claim; current status remains unverified without recent confirmation."
             )
+            coverage = f"Outdated evidence only ({n_sup} historical supporting item(s), no current confirmation)"
         elif n_sup > 0:
             verdict = "SUPPORTED"
             uncertain_suffix = (
@@ -2829,7 +4870,7 @@ class EvidenceAnalyzer:
             )
             if unique_sup_pub > 1:
                 explanation = (
-                    f"Retrieved {n_sup} direct supporting sources across {unique_sup_pub} independent publishers "
+                    f"Retrieved {n_sup} direct supporting source(s) across {unique_sup_pub} independent publishers "
                     "aligned with the claim's key terms"
                     + (" and event dates/figures." if has_date_or_num else ".")
                     + uncertain_suffix
@@ -2859,7 +4900,7 @@ class EvidenceAnalyzer:
             )
             if unique_con_pub > 1:
                 explanation = (
-                    f"Retrieved {n_con} direct contradicting sources across {unique_con_pub} independent publishers "
+                    f"Retrieved {n_con} direct contradicting source(s) across {unique_con_pub} independent publishers "
                     "refuting or conflicting with the claim."
                     + uncertain_suffix
                 )
@@ -2891,6 +4932,39 @@ class EvidenceAnalyzer:
                     "none directly confirming or refuting the specific claim."
                 )
                 coverage = f"Uncertain/indirect evidence only ({n_neu} neutral, {len(insufficient)} insufficient)"
+
+        eval_snapshots = [
+            _EvalSnapshot(
+                classification=c.classification,
+                directness=c.directness,
+                source_tier=c.evidence.source_tier,
+                official_status=c.evidence.official_status,
+                normalized_domain=c.evidence.normalized_domain,
+                publisher=c.evidence.publisher,
+                is_syndicated_duplicate=c.evidence.is_syndicated_duplicate,
+                temporal_relevance=c.temporal_relevance,
+                classification_reason=c.classification_reason,
+            )
+            for c in classified
+        ]
+        disagreement_summary = compute_disagreement_summary(
+            verdict=verdict,
+            items=eval_snapshots,
+            component_verdicts=comp_verdicts,
+            temporal_status=temporal_res.temporal_status,
+        )
+        strength_res = compute_evidence_strength(
+            verdict=verdict,
+            items=eval_snapshots,
+            temporal_status=temporal_res.temporal_status,
+            has_component_conflict=has_comp_mixed,
+        )
+        independence_summary = build_independence_summary(
+            total_count=total_count,
+            unique_publisher_count=unique_publisher_count,
+            syndicated_count=syndicated_count,
+            shared_origins=[o for o in shared_origins if o],
+        )
 
         citations = [
             {
@@ -2925,4 +4999,12 @@ class EvidenceAnalyzer:
             relevant_primary_source_count=relevant_primary_count,
             primary_source_status=primary_status,
             primary_source_coverage_note=primary_coverage_note,
+            evidence_strength=strength_res.level,
+            evidence_strength_rationale=strength_res.rationale,
+            disagreement_summary=disagreement_summary,
+            temporal_assessment=temporal_res,
+            component_assessments=component_results,
+            independence_summary=independence_summary,
+            supporting_unique_publisher_count=unique_sup_pub,
+            contradicting_unique_publisher_count=unique_con_pub,
         )

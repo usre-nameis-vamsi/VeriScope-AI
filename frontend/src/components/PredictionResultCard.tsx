@@ -1,4 +1,5 @@
 import React from 'react';
+import { ArrowRight, Scale } from 'lucide-react';
 import type { PredictionResponse } from '../types/api';
 import { ConfidenceIndicator } from './ConfidenceIndicator';
 import { Disclaimer } from './Disclaimer';
@@ -9,6 +10,7 @@ import { StatusBadge, type BadgeVariant } from './StatusBadge';
 interface PredictionResultCardProps {
   result: PredictionResponse;
   abstentionThreshold?: number;
+  onVerifyWithEvidence?: () => void;
 }
 
 function resolveBadge(result: PredictionResponse): {
@@ -29,7 +31,8 @@ function resolveBadge(result: PredictionResponse): {
 
 export const PredictionResultCard: React.FC<PredictionResultCardProps> = ({
   result,
-  abstentionThreshold = 0.55,
+  abstentionThreshold = 0.6,
+  onVerifyWithEvidence,
 }) => {
   if (result.status === 'invalid_input') {
     return (
@@ -45,6 +48,25 @@ export const PredictionResultCard: React.FC<PredictionResultCardProps> = ({
   }
 
   const badge = resolveBadge(result);
+  const vocabCoverage = result.explanation?.vocabulary_coverage ?? null;
+  const isUncertain = result.status === 'abstained' || result.prediction === 'UNCERTAIN';
+  const isLowConfidence = result.confidence !== null && result.confidence < 0.65;
+  const hasOovLimitation = Boolean(vocabCoverage?.is_low_coverage);
+
+  const verifyReasons: string[] = [];
+  if (isUncertain) {
+    verifyReasons.push('prediction is UNCERTAIN');
+  } else if (isLowConfidence && result.confidence !== null) {
+    verifyReasons.push(`confidence (${(result.confidence * 100).toFixed(1)}%) is below 65%`);
+  }
+  if (hasOovLimitation && vocabCoverage) {
+    verifyReasons.push(
+      `${vocabCoverage.oov_count} term(s) fall outside the LIAR vocabulary (${(vocabCoverage.coverage_ratio * 100).toFixed(0)}% meaningful coverage)`,
+    );
+  }
+  const showVerifyWithEvidence = Boolean(
+    onVerifyWithEvidence && (isUncertain || isLowConfidence || hasOovLimitation),
+  );
 
   return (
     <section
@@ -62,6 +84,10 @@ export const PredictionResultCard: React.FC<PredictionResultCardProps> = ({
             </h2>
             <StatusBadge variant={badge.variant} label={badge.label} size="md" />
           </div>
+          <p className="text-xs text-slate-400">
+            ML-based linguistic pattern prediction using the trained LIAR dataset. This prediction
+            is not independent factual verification.
+          </p>
         </div>
 
         <div className="flex flex-wrap gap-2 text-xs">
@@ -106,6 +132,33 @@ export const PredictionResultCard: React.FC<PredictionResultCardProps> = ({
 
       {result.probabilities ? (
         <ProbabilityChart probabilities={result.probabilities} />
+      ) : null}
+
+      {showVerifyWithEvidence ? (
+        <div
+          role="region"
+          aria-label="Evidence verification recommendation"
+          className="flex flex-col gap-3 rounded-xl border border-sky-500/35 bg-sky-950/25 p-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="space-y-1">
+            <p className="flex items-center gap-2 text-sm font-semibold text-sky-200">
+              <Scale className="h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
+              <span>Verify with Evidence</span>
+            </p>
+            <p className="text-xs leading-relaxed text-slate-300">
+              Recommended because {verifyReasons.join(' and ')}. Open Fact Check with this
+              statement prefilled to inspect retrieved external sources before deciding.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onVerifyWithEvidence}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-500"
+          >
+            <span>Verify with Evidence</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
       ) : null}
 
       <Disclaimer text={result.disclaimer} compact />

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _INTRO_PREFIX_RE = re.compile(
@@ -22,6 +22,10 @@ _INTRO_PREFIX_RE = re.compile(
 _ABBREV_MAP = {
     "U.S.": "US_ABBR",
     "U.K.": "UK_ABBR",
+    "Art.": "ART_ABBR",
+    "Sec.": "SEC_ABBR",
+    "No.": "NO_ABBR",
+    "v.": "VS_ABBR",
     "Dr.": "Dr_ABBR",
     "Mr.": "Mr_ABBR",
     "Mrs.": "Mrs_ABBR",
@@ -135,6 +139,149 @@ _FACTUAL_VERBS = frozenset(
     }
 )
 
+_CONDITIONAL_START_RE = re.compile(
+    r"^\s*(?:if|unless|when|whenever|provided\s+that|assuming\s+that|suppose)\b",
+    re.IGNORECASE,
+)
+_MONTH_NAMES_RE = (
+    r"january|jan|february|feb|march|mar|april|apr|may|june|jun|"
+    r"july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec"
+)
+_COMPOUND_CLAUSE_SPLIT_RE = re.compile(
+    r"(?:;\s+|,\s+(?:and|while|whereas|but)\s+|\s+(?:while|whereas)\s+|\s+and\s+(?=(?:the|a|an|[A-Z][a-z]+)\b))",
+    re.IGNORECASE,
+)
+_COLLECTIVE_OR_ALTERNATIVE_RE = re.compile(
+    r"\b(?:consists?\s+of|is\s+composed\s+of|comprises?|made\s+up\s+of|divided\s+into|"
+    r"between\s+[^.,;!?]+\s+and\s+|both\s+[^.,;!?]+\s+and\s+|"
+    r"either\s+[^.,;!?]+\s+or\s+|neither\s+[^.,;!?]+\s+nor\s+)\b",
+    re.IGNORECASE,
+)
+_COMPONENT_FINITE_VERB_RE = re.compile(
+    r"\b(?:is|are|was|were|be|has|have|had|does|did|will|would|can|could|may|might|"
+    r"orbit|orbits|orbited|revolve|revolves|revolved|rotate|rotates|rotated|spin|spins|spun|"
+    r"launch|launches|launched|land|lands|landed|reach|reaches|reached|"
+    r"declare|declares|declared|characterize|characterizes|characterized|"
+    r"confirm|confirms|confirmed|report|reports|reported|announce|announces|announced|"
+    r"rise|rises|rose|fall|falls|fell|increase|increases|increased|decrease|decreases|decreased|"
+    r"grow|grows|grew|drop|drops|dropped|cut|cuts|enact|enacted|sign|signed|pass|passes|passed|"
+    r"kill|kills|killed|prevent|prevents|prevented|cause|causes|caused|"
+    r"contain|contains|contained|own|owns|owned|occur|occurs|occurred|"
+    r"serve|serves|served|hold|holds|held|remain|remains|remained|rank|ranks|ranked|"
+    r"exceed|exceeds|exceeded|win|wins|won|lose|loses|lost|stay|stays|stayed|"
+    r"host|hosts|hosted|operate|operates|operated|maintain|maintains|maintained|"
+    r"produce|produces|produced|generate|generates|generated|include|includes|included|"
+    r"require|requires|required|use|uses|used|provide|provides|provided|"
+    r"show|shows|showed|prove|proves|proved|support|supports|supported|"
+    r"house|houses|housed|emit|emits|emitted|transmit|transmits|transmitted|"
+    r"carry|carries|carried|circle|circles|circled|travel|travels|traveled|"
+    r"move|moves|moved|border|borders|bordered|exist|exists|existed|"
+    r"measure|measures|measured|weigh|weighs|weighed|abolish|abolishes|abolished|"
+    r"eliminate|eliminates|eliminated|boil|boils|boiled|cure|cures|cured|"
+    r"gain|gains|gained|locate|located|elect|elected|consist|consists|consisted)\b",
+    re.IGNORECASE,
+)
+_COORDINATED_PREDICATE_VERB_LIST = (
+    r"is|are|was|were|has|have|had|does|did|will|can|"
+    r"orbits?|revolves?|rotates?|spins?|launches?|lands?|reaches?|"
+    r"rises?|rose|falls?|fell|increases?|increased|decreases?|decreased|"
+    r"contains?|includes?|provides?|causes?|prevents?|confirms?|reports?|"
+    r"serves?|served|consists?|abolished|eliminated|supports?|contradicts?"
+)
+_COORDINATED_PREDICATE_RE = re.compile(
+    rf"^(?P<subj>(?:The|A|An|[A-Z][a-zA-Z'-]*)(?:\s+(?:of|the|[A-Za-z0-9'-]+)){{0,5}})\s+"
+    rf"(?P<vp1>(?:{_COORDINATED_PREDICATE_VERB_LIST})\b[^,;!?]{{6,}})\s+and\s+"
+    rf"(?P<vp2>(?:{_COORDINATED_PREDICATE_VERB_LIST})\b[^,;!?]{{6,}})[.!?]?$",
+    re.IGNORECASE,
+)
+_PART_STARTS_WITH_FINITE_RE = re.compile(
+    rf"^\s*(?:{_COORDINATED_PREDICATE_VERB_LIST})\b",
+    re.IGNORECASE,
+)
+_UNIT_OR_TIME_TAIL_RE = re.compile(
+    rf"^(?:(?:{_MONTH_NAMES_RE})\.?\s+\d|\d+\s*(?:hours?|minutes?|seconds?|days?|years?|months?|percent|%))",
+    re.IGNORECASE,
+)
+
+
+def split_compound_claim_components(claim_text: str, max_components: int = 4) -> list[str]:
+    """
+    Conservatively split a single compound sentence into independently verifiable factual assertions.
+
+    Preserves shared subjects in coordinated-predicate sentences, never splits collective
+    structures (e.g. 'consists of the Senate and the House of Representatives'), alternatives,
+    conditionals, dates, multi-unit measurements, or dangling noun phrases without a subject+verb.
+    Returns `[claim_text]` unchanged when not safely splittable.
+    """
+    cleaned = " ".join(claim_text.split()).strip()
+    if not cleaned or _CONDITIONAL_START_RE.match(cleaned):
+        return [cleaned] if cleaned else []
+    if _COLLECTIVE_OR_ALTERNATIVE_RE.search(cleaned):
+        return [cleaned]
+
+    # Coordinated predicates sharing a grammatical subject ("Earth rotates ... and revolves ...")
+    m_coord_pred = _COORDINATED_PREDICATE_RE.match(cleaned)
+    if m_coord_pred:
+        subj = m_coord_pred.group("subj").strip()
+        vp1 = m_coord_pred.group("vp1").strip(" ,;")
+        vp2 = m_coord_pred.group("vp2").strip(" ,;")
+        if len(vp1.split()) >= 3 and len(vp2.split()) >= 3:
+            c1 = f"{subj} {vp1}."
+            c2 = f"{subj} {vp2}."
+            return [c1, c2]
+
+    # Protect multi-unit measurements like "365 days, 6 hours and 9 minutes"
+    protected = re.sub(
+        r"(\b\d+(?:\.\d+)?\s+(?:days?|hours?|minutes?|seconds?|years?|months?|km|meters?|miles?|percent|%)\s*),\s+(?=\d)",
+        r"\1LIST_COMMA ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    protected = re.sub(
+        r"(\b\d+(?:\.\d+)?\s+(?:days?|hours?|minutes?|seconds?|years?|months?))\s+and\s+(?=\d+\s+(?:days?|hours?|minutes?|seconds?|years?|months?)\b)",
+        r"\1 LIST_AND ",
+        protected,
+        flags=re.IGNORECASE,
+    )
+
+    parts = [
+        p.replace("LIST_COMMA", ",").replace("LIST_AND", "and").strip(" ,;")
+        for p in _COMPOUND_CLAUSE_SPLIT_RE.split(protected)
+    ]
+    parts = [p for p in parts if p]
+    if len(parts) < 2:
+        return [cleaned]
+
+    valid_parts: list[str] = []
+    for part in parts:
+        tokens = re.findall(r"[A-Za-z0-9'-]+", part)
+        if len(tokens) < 4:
+            return [cleaned]
+        if _UNIT_OR_TIME_TAIL_RE.match(part):
+            return [cleaned]
+        if _CONDITIONAL_START_RE.match(part):
+            return [cleaned]
+        if _PART_STARTS_WITH_FINITE_RE.match(part):
+            return [cleaned]
+        m_verb = _COMPONENT_FINITE_VERB_RE.search(part)
+        if not m_verb or m_verb.start() == 0:
+            return [cleaned]
+        # Ensure at least one subject word precedes the first finite verb
+        subject_prefix = part[: m_verb.start()].strip()
+        if len(re.findall(r"[A-Za-z0-9'-]+", subject_prefix)) < 1:
+            return [cleaned]
+        first_word = tokens[0].lower()
+        if first_word in {"later", "also", "then", "eventually", "subsequently", "recently"}:
+            return [cleaned]
+        normalized_part = part[0].upper() + part[1:] if part[0].islower() else part
+        if normalized_part[-1] not in ".!?":
+            normalized_part += "."
+        valid_parts.append(normalized_part)
+
+    if len(valid_parts) < 2 or len(valid_parts) > max_components:
+        return [cleaned]
+    return valid_parts
+
 
 @dataclass(frozen=True)
 class ExtractedClaimDraft:
@@ -145,6 +292,28 @@ class ExtractedClaimDraft:
     original_text: str
     cleaned_claim: str
     search_query: str
+
+
+@dataclass(frozen=True)
+class SkippedClaimDraft:
+    """Submitted statement intentionally skipped or omitted with explicit reason."""
+
+    original_index: int
+    original_text: str
+    cleaned_claim: str
+    status: Literal["skipped_duplicate", "skipped_limit_exceeded", "skipped_non_checkworthy"]
+    reason: str
+
+
+@dataclass(frozen=True)
+class ExtractionCoverageResult:
+    """Full claim extraction outcome including submitted, extracted, and skipped coverage counts."""
+
+    claims: list[ExtractedClaimDraft]
+    submitted_claim_count: int
+    extracted_claim_count: int
+    skipped_claims: list[SkippedClaimDraft]
+    truncated: bool
 
 
 class ClaimExtractor(Protocol):
@@ -291,6 +460,37 @@ _CLIMATE_EARTH_TERMS = (
     "emissions",
     "earthquake",
     "glacier",
+    "pacific ocean",
+    "atlantic ocean",
+    "indian ocean",
+    "arctic ocean",
+    "largest ocean",
+    "continent",
+    "equator",
+)
+
+_GOV_LAW_HISTORY_TERMS = (
+    "constitution",
+    "congress",
+    "senate",
+    "house of representatives",
+    "president",
+    "presidential",
+    "white house",
+    "supreme court",
+    "united states",
+    "federal income tax",
+    "income tax",
+    "minimum wage",
+    "national debt",
+    "independence",
+    "british rule",
+    "four-year term",
+    "elected for",
+    "amendment",
+    "legislation",
+    "treaty",
+    "states",
 )
 
 _ECON_GOV_TERMS = (
@@ -303,14 +503,14 @@ _ECON_GOV_TERMS = (
     "federal reserve",
     "rbi",
     "sec",
-    "congress",
-    "legislation",
-    "infrastructure bill",
     "fiscal",
     "budget",
     "tariff",
     "interest rate",
     "payroll",
+    "national debt",
+    "minimum wage",
+    "federal income tax",
 )
 
 _GENERAL_RESEARCH_TERMS = (
@@ -325,6 +525,11 @@ _GENERAL_RESEARCH_TERMS = (
     "peer-reviewed",
     "experiment",
     "clinical study",
+    "boiling point",
+    "water boils",
+    "degrees celsius",
+    "atmospheric pressure",
+    "vacuum of space",
 )
 
 
@@ -347,7 +552,7 @@ def classify_claim_topic(text: str) -> ClaimTopicProfile:
     is_mission = _has_topic_term(lowered, _SPACE_MISSION_TERMS)
     has_astronomy = _has_topic_term(lowered, _ASTRONOMY_GENERAL_TERMS) and any(
         k in lowered
-        for k in ("orbit", "revolve", "revolves", "rotate", "rotates", "axis", "solar", "planet", "diameter", "mass", "mars")
+        for k in ("orbit", "revolve", "revolves", "rotate", "rotates", "axis", "solar", "planet", "diameter", "mass", "mars", "satellites", "moon")
     )
     if is_mission or has_astronomy:
         return ClaimTopicProfile(
@@ -361,22 +566,64 @@ def classify_claim_topic(text: str) -> ClaimTopicProfile:
             recommended_domains=("who.int", "cdc.gov", "nih.gov", "thelancet.com", "nejm.org"),
             is_space=False,
         )
-    if _has_topic_term(lowered, _CLIMATE_EARTH_TERMS):
-        return ClaimTopicProfile(
-            topic="climate_earth_science",
-            recommended_domains=("noaa.gov", "usgs.gov", "ipcc.ch", "nasa.gov"),
-            is_space=False,
-        )
-    if _has_topic_term(lowered, _ECON_GOV_TERMS):
+    if _has_topic_term(lowered, _ECON_GOV_TERMS) and not _has_topic_term(lowered, ("constitution", "president", "congress", "independence")):
+        if any(term in lowered for term in ("national debt", "federal debt", "public debt", "gross federal debt", "debt held by the public", "budget deficit", "fiscal deficit")):
+            return ClaimTopicProfile(
+                topic="economics_labor_government",
+                recommended_domains=(
+                    "fiscaldata.treasury.gov",
+                    "treasury.gov",
+                    "cbo.gov",
+                    "gao.gov",
+                    "bls.gov",
+                    "federalreserve.gov",
+                    "census.gov",
+                ),
+                is_space=False,
+            )
         return ClaimTopicProfile(
             topic="economics_labor_government",
-            recommended_domains=("bls.gov", "census.gov", "federalreserve.gov", "congress.gov", "rbi.org.in", "pib.gov.in"),
+            recommended_domains=(
+                "bls.gov",
+                "census.gov",
+                "federalreserve.gov",
+                "treasury.gov",
+                "fiscaldata.treasury.gov",
+                "gao.gov",
+                "cbo.gov",
+                "dol.gov",
+                "irs.gov",
+                "rbi.org.in",
+            ),
+            is_space=False,
+        )
+    if _has_topic_term(lowered, _GOV_LAW_HISTORY_TERMS):
+        return ClaimTopicProfile(
+            topic="government_law_history",
+            recommended_domains=(
+                "archives.gov",
+                "loc.gov",
+                "congress.gov",
+                "whitehouse.gov",
+                "dol.gov",
+                "irs.gov",
+                "treasury.gov",
+                "fiscaldata.treasury.gov",
+                "gao.gov",
+                "usa.gov",
+            ),
+            is_space=False,
+        )
+    if _has_topic_term(lowered, _CLIMATE_EARTH_TERMS):
+        return ClaimTopicProfile(
+            topic="climate_earth_geography",
+            recommended_domains=("noaa.gov", "usgs.gov", "ipcc.ch", "nasa.gov", "britannica.com"),
             is_space=False,
         )
     if _has_topic_term(lowered, _GENERAL_RESEARCH_TERMS):
         return ClaimTopicProfile(
             topic="physics_general_research",
-            recommended_domains=("nature.com", "science.org", "nih.gov", "cern.ch", "arxiv.org"),
+            recommended_domains=("nature.com", "science.org", "nist.gov", "nih.gov", "cern.ch", "nasa.gov"),
             is_space=False,
         )
     return ClaimTopicProfile(
@@ -426,7 +673,13 @@ class HeuristicClaimExtractor:
     def __init__(self, max_input_length: int = 10000) -> None:
         self.max_input_length = max_input_length
 
-    def extract(self, text: str, max_claims: int = 5) -> list[ExtractedClaimDraft]:
+    def extract_with_coverage(
+        self, text: str, max_claims: int = 10
+    ) -> ExtractionCoverageResult:
+        """
+        Extract claims while preserving order and reporting every submitted, kept,
+        duplicate, or limit-omitted statement without silent truncation.
+        """
         if not isinstance(text, str):
             raise ValueError("Submitted claim text must be a string.")
 
@@ -442,33 +695,76 @@ class HeuristicClaimExtractor:
         if not candidates:
             candidates = [" ".join(sanitized.split())]
 
-        # Preserve single statements unconditionally; select top factual sentences for long texts.
-        if len(candidates) > max_claims:
-            scored = [
-                (idx, _score_factual_checkworthiness(sent), sent)
-                for idx, sent in enumerate(candidates)
-            ]
-            top_by_score = sorted(scored, key=lambda item: (-item[1], item[0]))[:max_claims]
-            chosen = [sent for _, _, sent in sorted(top_by_score, key=lambda item: item[0])]
-        else:
-            chosen = candidates
-
-        drafts: list[ExtractedClaimDraft] = []
+        submitted_count = len(candidates)
+        skipped: list[SkippedClaimDraft] = []
+        unique_candidates: list[tuple[int, str, str]] = []
         seen_normalized: set[str] = set()
-        for sent in chosen:
+
+        for orig_idx, sent in enumerate(candidates):
             cleaned = _strip_intro_filler(sent)
             dedupe_key = cleaned.lower()
             if dedupe_key in seen_normalized:
+                skipped.append(
+                    SkippedClaimDraft(
+                        original_index=orig_idx,
+                        original_text=sent,
+                        cleaned_claim=cleaned,
+                        status="skipped_duplicate",
+                        reason="Duplicate of an earlier submitted statement in the same input.",
+                    )
+                )
                 continue
             seen_normalized.add(dedupe_key)
-            drafts.append(
-                ExtractedClaimDraft(
-                    claim_id=str(uuid.uuid4()),
-                    claim_index=len(drafts),
-                    original_text=sent,
-                    cleaned_claim=cleaned,
-                    search_query=_build_search_query(cleaned),
-                )
-            )
+            unique_candidates.append((orig_idx, sent, cleaned))
 
-        return drafts
+        truncated = len(unique_candidates) > max_claims
+        if truncated:
+            scored = [
+                (orig_idx, _score_factual_checkworthiness(sent), sent, cleaned)
+                for orig_idx, sent, cleaned in unique_candidates
+            ]
+            top_selected = sorted(scored, key=lambda item: (-item[1], item[0]))[:max_claims]
+            kept_indices = {item[0] for item in top_selected}
+            kept_candidates = [
+                (orig_idx, sent, cleaned)
+                for orig_idx, sent, cleaned in unique_candidates
+                if orig_idx in kept_indices
+            ]
+            for orig_idx, sent, cleaned in unique_candidates:
+                if orig_idx not in kept_indices:
+                    skipped.append(
+                        SkippedClaimDraft(
+                            original_index=orig_idx,
+                            original_text=sent,
+                            cleaned_claim=cleaned,
+                            status="skipped_limit_exceeded",
+                            reason=(
+                                f"Skipped because unique submitted statements ({len(unique_candidates)}) "
+                                f"exceeded the per-request limit ({max_claims}). Submit remaining statements separately or in Evidence Batch mode."
+                            ),
+                        )
+                    )
+        else:
+            kept_candidates = unique_candidates
+
+        skipped.sort(key=lambda item: item.original_index)
+        drafts = [
+            ExtractedClaimDraft(
+                claim_id=str(uuid.uuid4()),
+                claim_index=idx,
+                original_text=sent,
+                cleaned_claim=cleaned,
+                search_query=_build_search_query(cleaned),
+            )
+            for idx, (_, sent, cleaned) in enumerate(kept_candidates)
+        ]
+        return ExtractionCoverageResult(
+            claims=drafts,
+            submitted_claim_count=submitted_count,
+            extracted_claim_count=len(drafts),
+            skipped_claims=skipped,
+            truncated=truncated,
+        )
+
+    def extract(self, text: str, max_claims: int = 10) -> list[ExtractedClaimDraft]:
+        return self.extract_with_coverage(text, max_claims=max_claims).claims

@@ -1,16 +1,20 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   ExternalLink,
   Eye,
   FileSearch,
   Filter,
+  Layers,
   MessageSquarePlus,
   RefreshCw,
   Scale,
+  Search,
   ThumbsDown,
   ThumbsUp,
   Trash2,
@@ -32,18 +36,93 @@ import { LoadingSkeleton } from '../components/LoadingSkeleton';
 import { ProbabilityChart } from '../components/ProbabilityChart';
 import { StatusBadge, type BadgeVariant } from '../components/StatusBadge';
 import type {
+  FactCheckHistoryItem,
   FactCheckHistoryListResponse,
   FactCheckReportResponse,
   FactCheckVerdict,
   FeedbackType,
   HistoryDetailResponse,
   HistoryListResponse,
+  HistorySummaryItem,
   PredictionLabel,
 } from '../types/api';
 
 const PAGE_SIZE = 10;
 
 type HistoryTab = 'ml' | 'fact-check';
+
+function isSafeHttpUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url.trim());
+}
+
+function analysisTypeBadge(analysisType: string | null | undefined): {
+  label: string;
+  classes: string;
+} {
+  switch (analysisType) {
+    case 'ml_single':
+      return {
+        label: 'ML Single',
+        classes: 'border-violet-500/35 bg-violet-500/10 text-violet-300',
+      };
+    case 'ml_batch':
+      return {
+        label: 'ML Batch',
+        classes: 'border-indigo-500/35 bg-indigo-500/10 text-indigo-300',
+      };
+    case 'evidence_single':
+      return {
+        label: 'Evidence Single',
+        classes: 'border-sky-500/35 bg-sky-500/10 text-sky-300',
+      };
+    case 'evidence_batch':
+      return {
+        label: 'Evidence Batch',
+        classes: 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300',
+      };
+    default:
+      return {
+        label: 'Legacy',
+        classes: 'border-slate-700 bg-slate-800/70 text-slate-400',
+      };
+  }
+}
+
+type GroupedEntry<T> =
+  | { kind: 'single'; item: T }
+  | { kind: 'batch'; batchId: string; items: T[]; createdAt: string };
+
+function groupByBatchId<T extends { batch_id?: string | null; batch_index?: number | null; created_at: string }>(
+  items: T[],
+): GroupedEntry<T>[] {
+  const groups = new Map<string, T[]>();
+  const order: Array<{ kind: 'single'; item: T } | { kind: 'batch_ref'; batchId: string }> = [];
+  for (const item of items) {
+    if (item.batch_id) {
+      if (!groups.has(item.batch_id)) {
+        groups.set(item.batch_id, []);
+        order.push({ kind: 'batch_ref', batchId: item.batch_id });
+      }
+      groups.get(item.batch_id)!.push(item);
+    } else {
+      order.push({ kind: 'single', item });
+    }
+  }
+  return order.map((entry) => {
+    if (entry.kind === 'single') {
+      return entry;
+    }
+    const batchItems = [...(groups.get(entry.batchId) ?? [])].sort(
+      (a, b) => (a.batch_index ?? 0) - (b.batch_index ?? 0),
+    );
+    return {
+      kind: 'batch',
+      batchId: entry.batchId,
+      items: batchItems,
+      createdAt: batchItems[0]?.created_at ?? '',
+    };
+  });
+}
 
 function predictionToVariant(prediction: PredictionLabel): BadgeVariant {
   if (prediction === 'TRUE') return 'true';
@@ -80,6 +159,13 @@ export const HistoryPage: React.FC = () => {
   // TAB A: ML Analysis History State
   const [page, setPage] = useState(1);
   const [predictionFilter, setPredictionFilter] = useState<PredictionLabel | ''>('');
+  const [mlTypeFilter, setMlTypeFilter] = useState('');
+  const [mlSearch, setMlSearch] = useState('');
+  const [debouncedMlSearch, setDebouncedMlSearch] = useState('');
+  const [mlDateFrom, setMlDateFrom] = useState('');
+  const [mlDateTo, setMlDateTo] = useState('');
+  const [expandedMlBatches, setExpandedMlBatches] = useState<Record<string, boolean>>({});
+  const [pendingDeleteMlId, setPendingDeleteMlId] = useState<string | null>(null);
   const [historyData, setHistoryData] = useState<HistoryListResponse | null>(null);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<{ message: string; code?: string | null } | null>(null);
@@ -97,6 +183,13 @@ export const HistoryPage: React.FC = () => {
   // TAB B: Fact-Check Reports State
   const [fcPage, setFcPage] = useState(1);
   const [fcVerdictFilter, setFcVerdictFilter] = useState<FactCheckVerdict | ''>('');
+  const [fcTypeFilter, setFcTypeFilter] = useState('');
+  const [fcSearch, setFcSearch] = useState('');
+  const [debouncedFcSearch, setDebouncedFcSearch] = useState('');
+  const [fcDateFrom, setFcDateFrom] = useState('');
+  const [fcDateTo, setFcDateTo] = useState('');
+  const [expandedFcBatches, setExpandedFcBatches] = useState<Record<string, boolean>>({});
+  const [pendingDeleteFcId, setPendingDeleteFcId] = useState<string | null>(null);
   const [fcHistoryData, setFcHistoryData] = useState<FactCheckHistoryListResponse | null>(null);
   const [fcLoading, setFcLoading] = useState(false);
   const [fcError, setFcError] = useState<{ message: string; code?: string | null } | null>(null);
@@ -105,6 +198,40 @@ export const HistoryPage: React.FC = () => {
   const [reportError, setReportError] = useState<{ message: string; code?: string | null } | null>(null);
   const [fcDeletingId, setFcDeletingId] = useState<string | null>(null);
   const [fcActionMessage, setFcActionMessage] = useState<string | null>(null);
+  const mlReqSeqRef = useRef(0);
+  const fcReqSeqRef = useRef(0);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      mlReqSeqRef.current += 1;
+      fcReqSeqRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedMlSearch(mlSearch), 250);
+    return () => window.clearTimeout(timer);
+  }, [mlSearch]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedFcSearch(fcSearch), 250);
+    return () => window.clearTimeout(timer);
+  }, [fcSearch]);
+
+  useEffect(() => {
+    if (!selectedDetail && !selectedReport) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSelectedDetail(null);
+        setSelectedReport(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedDetail, selectedReport]);
 
   useEffect(() => {
     const paramTab = searchParams.get('tab');
@@ -121,6 +248,7 @@ export const HistoryPage: React.FC = () => {
   };
 
   const loadMlHistory = useCallback(async () => {
+    const seq = ++mlReqSeqRef.current;
     setListLoading(true);
     setListError(null);
     try {
@@ -128,9 +256,15 @@ export const HistoryPage: React.FC = () => {
         page,
         pageSize: PAGE_SIZE,
         prediction: predictionFilter,
+        ...(mlTypeFilter ? { analysisType: mlTypeFilter } : {}),
+        ...(debouncedMlSearch.trim() ? { search: debouncedMlSearch.trim() } : {}),
+        ...(mlDateFrom ? { dateFrom: `${mlDateFrom}T00:00:00Z` } : {}),
+        ...(mlDateTo ? { dateTo: `${mlDateTo}T23:59:59Z` } : {}),
       });
+      if (!isMountedRef.current || seq !== mlReqSeqRef.current) return;
       setHistoryData(response);
     } catch (err: unknown) {
+      if (!isMountedRef.current || seq !== mlReqSeqRef.current) return;
       const errObj = err as { message?: string; code?: string };
       setListError({
         message:
@@ -140,11 +274,14 @@ export const HistoryPage: React.FC = () => {
       });
       setHistoryData(null);
     } finally {
-      setListLoading(false);
+      if (isMountedRef.current && seq === mlReqSeqRef.current) {
+        setListLoading(false);
+      }
     }
-  }, [page, predictionFilter]);
+  }, [page, predictionFilter, mlTypeFilter, debouncedMlSearch, mlDateFrom, mlDateTo]);
 
   const loadFactCheckHistory = useCallback(async () => {
+    const seq = ++fcReqSeqRef.current;
     setFcLoading(true);
     setFcError(null);
     try {
@@ -152,9 +289,15 @@ export const HistoryPage: React.FC = () => {
         page: fcPage,
         pageSize: PAGE_SIZE,
         verdict: fcVerdictFilter,
+        ...(fcTypeFilter ? { analysisType: fcTypeFilter } : {}),
+        ...(debouncedFcSearch.trim() ? { search: debouncedFcSearch.trim() } : {}),
+        ...(fcDateFrom ? { dateFrom: `${fcDateFrom}T00:00:00Z` } : {}),
+        ...(fcDateTo ? { dateTo: `${fcDateTo}T23:59:59Z` } : {}),
       });
+      if (!isMountedRef.current || seq !== fcReqSeqRef.current) return;
       setFcHistoryData(response);
     } catch (err: unknown) {
+      if (!isMountedRef.current || seq !== fcReqSeqRef.current) return;
       const errObj = err as { message?: string; code?: string };
       setFcError({
         message:
@@ -164,9 +307,11 @@ export const HistoryPage: React.FC = () => {
       });
       setFcHistoryData(null);
     } finally {
-      setFcLoading(false);
+      if (isMountedRef.current && seq === fcReqSeqRef.current) {
+        setFcLoading(false);
+      }
     }
-  }, [fcPage, fcVerdictFilter]);
+  }, [fcPage, fcVerdictFilter, fcTypeFilter, debouncedFcSearch, fcDateFrom, fcDateTo]);
 
   useEffect(() => {
     if (activeTab === 'ml') {
@@ -184,11 +329,21 @@ export const HistoryPage: React.FC = () => {
     );
   }, [historyData, predictionFilter]);
 
+  const groupedMlEntries = useMemo<GroupedEntry<HistorySummaryItem>[]>(
+    () => groupByBatchId(displayedMlItems),
+    [displayedMlItems],
+  );
+
   const displayedFcItems = useMemo(() => {
     if (!fcHistoryData) return [];
     if (!fcVerdictFilter) return fcHistoryData.items;
     return fcHistoryData.items.filter((item) => item.overall_verdict === fcVerdictFilter);
   }, [fcHistoryData, fcVerdictFilter]);
+
+  const groupedFcEntries = useMemo<GroupedEntry<FactCheckHistoryItem>[]>(
+    () => groupByBatchId(displayedFcItems),
+    [displayedFcItems],
+  );
 
   const handleOpenDetail = async (analysisId: string) => {
     setDetailLoading(true);
@@ -302,6 +457,7 @@ export const HistoryPage: React.FC = () => {
     setFcActionMessage(null);
     try {
       await deleteFactCheckReport(reportId);
+      setPendingDeleteFcId(null);
       if (selectedReport?.report_id === reportId) {
         setSelectedReport(null);
       }
@@ -397,42 +553,98 @@ export const HistoryPage: React.FC = () => {
         <div role="tabpanel" aria-label="ML Analysis History" className="space-y-6">
           <section
             aria-label="History filters"
-            className="glass-panel flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4"
+            className="glass-panel space-y-3 rounded-2xl p-4"
           >
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
-                <Filter className="h-3.5 w-3.5" aria-hidden="true" />
-                Filter Prediction:
-              </span>
-              {(['', 'TRUE', 'FALSE', 'UNCERTAIN'] as const).map((option) => {
-                const active = predictionFilter === option;
-                const label = option === '' ? 'All' : option;
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => handleFilterChange(option)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      active
-                        ? 'bg-gradient-to-r from-violet-600 to-sky-600 text-white shadow-sm'
-                        : 'border border-slate-700/80 bg-slate-900/60 text-slate-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
+                  <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+                  Filter Prediction:
+                </span>
+                {(['', 'TRUE', 'FALSE', 'UNCERTAIN'] as const).map((option) => {
+                  const active = predictionFilter === option;
+                  const label = option === '' ? 'All' : option;
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleFilterChange(option)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        active
+                          ? 'bg-gradient-to-r from-violet-600 to-sky-600 text-white shadow-sm'
+                          : 'border border-slate-700/80 bg-slate-900/60 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {historyData ? (
+                <div className="text-xs text-slate-400">
+                  Showing{' '}
+                  <span className="font-semibold text-slate-200">{displayedMlItems.length}</span> of{' '}
+                  <span className="font-semibold text-slate-200">{historyData.total}</span> persisted
+                  ML records
+                </div>
+              ) : null}
             </div>
 
-            {historyData ? (
-              <div className="text-xs text-slate-400">
-                Showing{' '}
-                <span className="font-semibold text-slate-200">{displayedMlItems.length}</span> of{' '}
-                <span className="font-semibold text-slate-200">{historyData.total}</span> persisted
-                ML records
-              </div>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-3 border-t border-slate-800/80 pt-3 text-xs">
+              <label className="relative flex min-w-[200px] flex-1 items-center">
+                <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="Search ML history statements"
+                  value={mlSearch}
+                  onChange={(e) => {
+                    setMlSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search statements..."
+                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950/75 py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder-slate-500 focus:border-violet-400 focus:outline-none"
+                />
+              </label>
+
+              <select
+                aria-label="Filter ML analysis type"
+                value={mlTypeFilter}
+                onChange={(e) => {
+                  setMlTypeFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-lg border border-slate-700/80 bg-slate-950/75 px-2.5 py-1.5 text-xs text-slate-200"
+              >
+                <option value="">All ML Types</option>
+                <option value="ml_single">ML Single</option>
+                <option value="ml_batch">ML Batch</option>
+                <option value="legacy">Legacy</option>
+              </select>
+
+              <input
+                type="date"
+                aria-label="ML history date from"
+                value={mlDateFrom}
+                onChange={(e) => {
+                  setMlDateFrom(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-lg border border-slate-700/80 bg-slate-950/75 px-2 py-1 text-xs text-slate-200"
+              />
+              <span className="text-slate-500">to</span>
+              <input
+                type="date"
+                aria-label="ML history date to"
+                value={mlDateTo}
+                onChange={(e) => {
+                  setMlDateTo(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-lg border border-slate-700/80 bg-slate-950/75 px-2 py-1 text-xs text-slate-200"
+              />
+            </div>
           </section>
 
           {actionMessage ? (
@@ -466,65 +678,158 @@ export const HistoryPage: React.FC = () => {
           ) : historyData ? (
             <div className="space-y-4">
               <div className="space-y-3">
-                {displayedMlItems.map((item) => {
-                  const isSelected = selectedDetail?.id === item.id;
-                  return (
-                    <article
-                      key={item.id}
-                      className={`glass-panel rounded-2xl p-5 transition ${
-                        isSelected ? 'border-violet-500/50 ring-1 ring-violet-500/30' : ''
-                      }`}
-                    >
-                      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                        <div className="min-w-0 flex-1 space-y-2">
-                          <div className="flex flex-wrap items-center gap-2.5">
-                            <StatusBadge
-                              variant={predictionToVariant(item.prediction)}
-                              label={item.prediction}
-                            />
-                            <span className="rounded-md bg-slate-800/80 px-2 py-0.5 font-mono text-xs text-slate-300">
-                              Confidence: {(item.confidence * 100).toFixed(1)}%
-                            </span>
-                            <span className="rounded-md bg-slate-800/60 px-2 py-0.5 font-mono text-xs text-slate-400">
-                              {item.model_version}
-                            </span>
-                            <span className="text-xs text-slate-400">
-                              {formatTimestamp(item.created_at)}
-                            </span>
-                            {item.feedback_count > 0 ? (
-                              <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-xs text-sky-300">
-                                {item.feedback_count} feedback
+                {groupedMlEntries.map((entry) => {
+                  const renderMlRow = (item: HistorySummaryItem, compact = false) => {
+                    const isSelected = selectedDetail?.id === item.id;
+                    const typeInfo = analysisTypeBadge(item.analysis_type);
+                    const isConfirming = pendingDeleteMlId === item.id;
+                    return (
+                      <article
+                        key={item.id}
+                        className={`${compact ? 'rounded-xl border border-slate-800/80 bg-slate-950/60 p-4' : 'glass-panel rounded-2xl p-5'} transition ${
+                          isSelected ? 'border-violet-500/50 ring-1 ring-violet-500/30' : ''
+                        }`}
+                      >
+                        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              {item.batch_index !== null && item.batch_index !== undefined ? (
+                                <span className="font-mono text-xs text-slate-400">
+                                  #{item.batch_index + 1}
+                                </span>
+                              ) : null}
+                              <StatusBadge
+                                variant={predictionToVariant(item.prediction)}
+                                label={item.prediction}
+                              />
+                              <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${typeInfo.classes}`}>
+                                {typeInfo.label}
                               </span>
-                            ) : null}
+                              <span className="rounded-md bg-slate-800/80 px-2 py-0.5 font-mono text-xs text-slate-300">
+                                Confidence: {(item.confidence * 100).toFixed(1)}%
+                              </span>
+                              <span className="rounded-md bg-slate-800/60 px-2 py-0.5 font-mono text-xs text-slate-400">
+                                {item.model_version}
+                              </span>
+                              <span className="text-xs text-slate-400">
+                                {formatTimestamp(item.created_at)}
+                              </span>
+                              {item.feedback_count > 0 ? (
+                                <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-xs text-sky-300">
+                                  {item.feedback_count} feedback
+                                </span>
+                              ) : null}
+                            </div>
+
+                            <p className="break-words text-sm leading-relaxed text-slate-100">
+                              {item.statement}
+                            </p>
                           </div>
 
-                          <p className="break-words text-sm leading-relaxed text-slate-100">
-                            {item.statement}
-                          </p>
+                          <div className="flex shrink-0 flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenDetail(item.id)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/70 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-violet-500/50 hover:text-white"
+                            >
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              Inspect
+                            </button>
+                            {isConfirming ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={deletingId === item.id}
+                                  aria-label={`Confirm delete analysis ${item.id}`}
+                                  onClick={() => {
+                                    setPendingDeleteMlId(null);
+                                    void handleDeleteMl(item.id);
+                                  }}
+                                  className="rounded-xl border border-rose-500/60 bg-rose-600/80 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                                >
+                                  {deletingId === item.id ? 'Deleting...' : 'Confirm Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingDeleteMlId(null)}
+                                  className="rounded-xl border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800"
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeleteMlId(item.id)}
+                                disabled={deletingId === item.id}
+                                aria-label={`Delete analysis ${item.id}`}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-950/30 px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/40 disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                Delete
+                              </button>
+                            )}
+                          </div>
                         </div>
+                      </article>
+                    );
+                  };
 
-                        <div className="flex shrink-0 items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void handleOpenDetail(item.id)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/70 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-violet-500/50 hover:text-white"
-                          >
-                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                            Inspect
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteMl(item.id)}
-                            disabled={deletingId === item.id}
-                            aria-label={`Delete analysis ${item.id}`}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-950/30 px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/40 disabled:opacity-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            {deletingId === item.id ? 'Deleting...' : 'Delete'}
-                          </button>
+                  if (entry.kind === 'single') {
+                    return renderMlRow(entry.item);
+                  }
+                  const batchOpen = Boolean(expandedMlBatches[entry.batchId]);
+                  const tCount = entry.items.filter((i) => i.prediction === 'TRUE').length;
+                  const fCount = entry.items.filter((i) => i.prediction === 'FALSE').length;
+                  const uCount = entry.items.filter((i) => i.prediction === 'UNCERTAIN').length;
+                  return (
+                    <section
+                      key={entry.batchId}
+                      aria-label={`ML batch group ${entry.batchId}`}
+                      className="glass-panel space-y-3 rounded-2xl border border-indigo-500/35 p-5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-0.5 font-semibold text-indigo-200">
+                            <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                            ML Batch Run ({entry.items.length} items)
+                          </span>
+                          <span className="rounded bg-emerald-950/40 px-2 py-0.5 text-emerald-300">
+                            TRUE: {tCount}
+                          </span>
+                          <span className="rounded bg-rose-950/40 px-2 py-0.5 text-rose-300">
+                            FALSE: {fCount}
+                          </span>
+                          <span className="rounded bg-amber-950/40 px-2 py-0.5 text-amber-300">
+                            UNCERTAIN: {uCount}
+                          </span>
+                          <span className="text-slate-400">{formatTimestamp(entry.createdAt)}</span>
                         </div>
+                        <button
+                          type="button"
+                          aria-expanded={batchOpen}
+                          onClick={() =>
+                            setExpandedMlBatches((prev) => ({
+                              ...prev,
+                              [entry.batchId]: !prev[entry.batchId],
+                            }))
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                        >
+                          <span>{batchOpen ? 'Collapse Batch' : 'Expand Batch'}</span>
+                          {batchOpen ? (
+                            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                        </button>
                       </div>
-                    </article>
+                      {batchOpen ? (
+                        <div className="space-y-2.5 border-t border-slate-800/80 pt-3">
+                          {entry.items.map((child) => renderMlRow(child, true))}
+                        </div>
+                      ) : null}
+                    </section>
                   );
                 })}
               </div>
@@ -730,49 +1035,105 @@ export const HistoryPage: React.FC = () => {
         <div role="tabpanel" aria-label="Fact-Check Reports" className="space-y-6">
           <section
             aria-label="Fact-check verdict filters"
-            className="glass-panel flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4"
+            className="glass-panel space-y-3 rounded-2xl p-4"
           >
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
-                <Filter className="h-3.5 w-3.5" aria-hidden="true" />
-                Filter Verdict:
-              </span>
-              {(
-                [
-                  { value: '', label: 'All' },
-                  { value: 'SUPPORTED', label: 'SUPPORTED' },
-                  { value: 'CONTRADICTED', label: 'CONTRADICTED' },
-                  { value: 'MIXED_EVIDENCE', label: 'MIXED EVIDENCE' },
-                  { value: 'INSUFFICIENT_EVIDENCE', label: 'INSUFFICIENT EVIDENCE' },
-                ] as const
-              ).map((option) => {
-                const active = fcVerdictFilter === option.value;
-                return (
-                  <button
-                    key={option.label}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => handleFcFilterChange(option.value)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      active
-                        ? 'bg-gradient-to-r from-violet-600 to-sky-600 text-white shadow-sm'
-                        : 'border border-slate-700/80 bg-slate-900/60 text-slate-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
+                  <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+                  Filter Verdict:
+                </span>
+                {(
+                  [
+                    { value: '', label: 'All' },
+                    { value: 'SUPPORTED', label: 'SUPPORTED' },
+                    { value: 'CONTRADICTED', label: 'CONTRADICTED' },
+                    { value: 'MIXED_EVIDENCE', label: 'MIXED EVIDENCE' },
+                    { value: 'INSUFFICIENT_EVIDENCE', label: 'INSUFFICIENT EVIDENCE' },
+                  ] as const
+                ).map((option) => {
+                  const active = fcVerdictFilter === option.value;
+                  return (
+                    <button
+                      key={option.label}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleFcFilterChange(option.value)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        active
+                          ? 'bg-gradient-to-r from-violet-600 to-sky-600 text-white shadow-sm'
+                          : 'border border-slate-700/80 bg-slate-900/60 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {fcHistoryData ? (
+                <div className="text-xs text-slate-400">
+                  Showing{' '}
+                  <span className="font-semibold text-slate-200">{displayedFcItems.length}</span> of{' '}
+                  <span className="font-semibold text-slate-200">{fcHistoryData.total}</span> saved
+                  fact-check reports
+                </div>
+              ) : null}
             </div>
 
-            {fcHistoryData ? (
-              <div className="text-xs text-slate-400">
-                Showing{' '}
-                <span className="font-semibold text-slate-200">{displayedFcItems.length}</span> of{' '}
-                <span className="font-semibold text-slate-200">{fcHistoryData.total}</span> saved
-                fact-check reports
-              </div>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-3 border-t border-slate-800/80 pt-3 text-xs">
+              <label className="relative flex min-w-[200px] flex-1 items-center">
+                <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="Search fact-check history claims"
+                  value={fcSearch}
+                  onChange={(e) => {
+                    setFcSearch(e.target.value);
+                    setFcPage(1);
+                  }}
+                  placeholder="Search claims..."
+                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950/75 py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                />
+              </label>
+
+              <select
+                aria-label="Filter evidence analysis type"
+                value={fcTypeFilter}
+                onChange={(e) => {
+                  setFcTypeFilter(e.target.value);
+                  setFcPage(1);
+                }}
+                className="rounded-lg border border-slate-700/80 bg-slate-950/75 px-2.5 py-1.5 text-xs text-slate-200"
+              >
+                <option value="">All Evidence Types</option>
+                <option value="evidence_single">Evidence Single</option>
+                <option value="evidence_batch">Evidence Batch</option>
+                <option value="legacy">Legacy</option>
+              </select>
+
+              <input
+                type="date"
+                aria-label="Fact-check history date from"
+                value={fcDateFrom}
+                onChange={(e) => {
+                  setFcDateFrom(e.target.value);
+                  setFcPage(1);
+                }}
+                className="rounded-lg border border-slate-700/80 bg-slate-950/75 px-2 py-1 text-xs text-slate-200"
+              />
+              <span className="text-slate-500">to</span>
+              <input
+                type="date"
+                aria-label="Fact-check history date to"
+                value={fcDateTo}
+                onChange={(e) => {
+                  setFcDateTo(e.target.value);
+                  setFcPage(1);
+                }}
+                className="rounded-lg border border-slate-700/80 bg-slate-950/75 px-2 py-1 text-xs text-slate-200"
+              />
+            </div>
           </section>
 
           {fcActionMessage ? (
@@ -806,60 +1167,159 @@ export const HistoryPage: React.FC = () => {
           ) : fcHistoryData ? (
             <div className="space-y-4">
               <div className="space-y-3">
-                {displayedFcItems.map((item) => {
-                  const badge = verdictToBadge(item.overall_verdict);
-                  const isSelected = selectedReport?.report_id === item.id;
-                  return (
-                    <article
-                      key={item.id}
-                      className={`glass-panel rounded-2xl p-5 transition ${
-                        isSelected ? 'border-sky-500/50 ring-1 ring-sky-500/30' : ''
-                      }`}
-                    >
-                      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                        <div className="min-w-0 flex-1 space-y-2">
-                          <div className="flex flex-wrap items-center gap-2.5">
-                            <StatusBadge variant={badge.variant} label={badge.label} />
-                            <span className="rounded-md border border-slate-700 bg-slate-900/70 px-2 py-0.5 font-mono text-xs text-slate-300">
-                              Provider: {item.provider_name}
-                              {item.provider_is_mock ? ' (Mock)' : ''}
-                            </span>
-                            <span className="rounded-md bg-slate-800/70 px-2 py-0.5 text-xs text-slate-300">
-                              {item.claim_count} {item.claim_count === 1 ? 'claim' : 'claims'}
-                            </span>
-                            <span className="text-xs text-slate-400">
-                              {formatTimestamp(item.created_at)}
-                            </span>
+                {groupedFcEntries.map((entry) => {
+                  const renderFcRow = (item: FactCheckHistoryItem, compact = false) => {
+                    const badge = verdictToBadge(item.overall_verdict);
+                    const typeInfo = analysisTypeBadge(item.analysis_type);
+                    const isSelected = selectedReport?.report_id === item.id;
+                    const isConfirming = pendingDeleteFcId === item.id;
+                    return (
+                      <article
+                        key={item.id}
+                        className={`${compact ? 'rounded-xl border border-slate-800/80 bg-slate-950/60 p-4' : 'glass-panel rounded-2xl p-5'} transition ${
+                          isSelected ? 'border-sky-500/50 ring-1 ring-sky-500/30' : ''
+                        }`}
+                      >
+                        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              {item.batch_index !== null && item.batch_index !== undefined ? (
+                                <span className="font-mono text-xs text-slate-400">
+                                  #{item.batch_index + 1}
+                                </span>
+                              ) : null}
+                              <StatusBadge variant={badge.variant} label={badge.label} />
+                              <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${typeInfo.classes}`}>
+                                {typeInfo.label}
+                              </span>
+                              <span className="rounded-md border border-slate-700 bg-slate-900/70 px-2 py-0.5 font-mono text-xs text-slate-300">
+                                Provider: {item.provider_name}
+                                {item.provider_is_mock ? ' (Mock)' : ''}
+                              </span>
+                              <span className="rounded-md bg-slate-800/70 px-2 py-0.5 text-xs text-slate-300">
+                                {item.claim_count} {item.claim_count === 1 ? 'claim' : 'claims'}
+                              </span>
+                              <span className="text-xs text-slate-400">
+                                {formatTimestamp(item.created_at)}
+                              </span>
+                            </div>
+
+                            <p className="break-words text-sm leading-relaxed text-slate-100">
+                              {item.input_text}
+                            </p>
+                            <p className="text-xs text-slate-400">{item.summary}</p>
                           </div>
 
-                          <p className="break-words text-sm leading-relaxed text-slate-100">
-                            {item.input_text}
-                          </p>
-                          <p className="text-xs text-slate-400">{item.summary}</p>
+                          <div className="flex shrink-0 flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenFactReport(item.id)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/70 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-sky-500/50 hover:text-white"
+                            >
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              Open Report
+                            </button>
+                            {isConfirming ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={fcDeletingId === item.id}
+                                  aria-label={`Confirm delete fact-check report ${item.id}`}
+                                  onClick={() => {
+                                    setPendingDeleteFcId(null);
+                                    void handleDeleteFactReport(item.id);
+                                  }}
+                                  className="rounded-xl border border-rose-500/60 bg-rose-600/80 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                                >
+                                  {fcDeletingId === item.id ? 'Deleting...' : 'Confirm Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingDeleteFcId(null)}
+                                  className="rounded-xl border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800"
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeleteFcId(item.id)}
+                                disabled={fcDeletingId === item.id}
+                                aria-label={`Delete fact-check report ${item.id}`}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-950/30 px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/40 disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                Delete
+                              </button>
+                            )}
+                          </div>
                         </div>
+                      </article>
+                    );
+                  };
 
-                        <div className="flex shrink-0 items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void handleOpenFactReport(item.id)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/70 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-sky-500/50 hover:text-white"
-                          >
-                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                            Open Report
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteFactReport(item.id)}
-                            disabled={fcDeletingId === item.id}
-                            aria-label={`Delete fact-check report ${item.id}`}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-950/30 px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/40 disabled:opacity-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            {fcDeletingId === item.id ? 'Deleting...' : 'Delete'}
-                          </button>
+                  if (entry.kind === 'single') {
+                    return renderFcRow(entry.item);
+                  }
+                  const batchOpen = Boolean(expandedFcBatches[entry.batchId]);
+                  const supCount = entry.items.filter((i) => i.overall_verdict === 'SUPPORTED').length;
+                  const conCount = entry.items.filter((i) => i.overall_verdict === 'CONTRADICTED').length;
+                  const mixCount = entry.items.filter((i) => i.overall_verdict === 'MIXED_EVIDENCE').length;
+                  const insCount = entry.items.filter((i) => i.overall_verdict === 'INSUFFICIENT_EVIDENCE').length;
+                  return (
+                    <section
+                      key={entry.batchId}
+                      aria-label={`Evidence batch group ${entry.batchId}`}
+                      className="glass-panel space-y-3 rounded-2xl border border-cyan-500/35 p-5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-0.5 font-semibold text-cyan-200">
+                            <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                            Evidence Batch Run ({entry.items.length} items)
+                          </span>
+                          <span className="rounded bg-emerald-950/40 px-2 py-0.5 text-emerald-300">
+                            Supported: {supCount}
+                          </span>
+                          <span className="rounded bg-rose-950/40 px-2 py-0.5 text-rose-300">
+                            Contradicted: {conCount}
+                          </span>
+                          {mixCount > 0 ? (
+                            <span className="rounded bg-amber-950/40 px-2 py-0.5 text-amber-300">
+                              Mixed: {mixCount}
+                            </span>
+                          ) : null}
+                          <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-300">
+                            Insufficient: {insCount}
+                          </span>
+                          <span className="text-slate-400">{formatTimestamp(entry.createdAt)}</span>
                         </div>
+                        <button
+                          type="button"
+                          aria-expanded={batchOpen}
+                          onClick={() =>
+                            setExpandedFcBatches((prev) => ({
+                              ...prev,
+                              [entry.batchId]: !prev[entry.batchId],
+                            }))
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                        >
+                          <span>{batchOpen ? 'Collapse Batch' : 'Expand Batch'}</span>
+                          {batchOpen ? (
+                            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                        </button>
                       </div>
-                    </article>
+                      {batchOpen ? (
+                        <div className="space-y-2.5 border-t border-slate-800/80 pt-3">
+                          {entry.items.map((child) => renderFcRow(child, true))}
+                        </div>
+                      ) : null}
+                    </section>
                   );
                 })}
               </div>
@@ -960,15 +1420,28 @@ export const HistoryPage: React.FC = () => {
                         <span className="text-xs font-semibold text-slate-300">
                           Claim #{claim.claim_index + 1}
                         </span>
-                        <StatusBadge variant={claimBadge.variant} label={claimBadge.label} />
+                        <div className="flex flex-wrap items-center gap-2">
+                          {claim.evidence_strength ? (
+                            <span className="rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] font-medium capitalize text-slate-300">
+                              {claim.evidence_strength} evidence
+                            </span>
+                          ) : null}
+                          <StatusBadge variant={claimBadge.variant} label={claimBadge.label} />
+                        </div>
                       </div>
                       <p className="text-sm font-medium text-white">{claim.original_text}</p>
                       <p className="text-xs text-slate-300">{claim.explanation}</p>
+                      {claim.component_analysis_status === 'unavailable_persisted_snapshot' ? (
+                        <p className="rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs text-slate-400">
+                          {claim.component_analysis_note ||
+                            'Component-level results are not available in the saved snapshot. Rerunning the fact-check can generate a fresh breakdown.'}
+                        </p>
+                      ) : null}
                       <div className="flex flex-wrap gap-2 text-[11px] text-slate-400">
-                        <span>Sources: {claim.total_source_count}</span>
-                        <span>· Unique publishers: {claim.unique_publisher_count}</span>
-                        <span>· Primary: {claim.primary_source_count}</span>
-                        <span>· Secondary: {claim.secondary_source_count}</span>
+                        <span>Sources: {claim.total_source_count ?? 0}</span>
+                        <span>· Unique publishers: {claim.unique_publisher_count ?? 0}</span>
+                        <span>· Primary: {claim.primary_source_count ?? 0}</span>
+                        <span>· Secondary: {claim.secondary_source_count ?? 0}</span>
                       </div>
 
                       {claim.citations.length > 0 ? (
@@ -982,15 +1455,21 @@ export const HistoryPage: React.FC = () => {
                                 key={cit.evidence_id}
                                 className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300"
                               >
-                                <a
-                                  href={cit.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-sky-300 hover:underline"
-                                >
-                                  <span>{cit.title}</span>
-                                  <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                </a>
+                                {isSafeHttpUrl(cit.url) ? (
+                                  <a
+                                    href={cit.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-sky-300 hover:underline"
+                                  >
+                                    <span>{cit.title}</span>
+                                    <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                  </a>
+                                ) : (
+                                  <span className="text-slate-300">
+                                    {cit.title} [unsafe URL blocked]
+                                  </span>
+                                )}
                                 <span className="font-mono text-[11px] text-slate-400">
                                   {cit.publisher_domain} · {cit.classification}
                                   {cit.publication_date ? ` · ${cit.publication_date}` : ''}

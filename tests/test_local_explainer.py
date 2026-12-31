@@ -124,3 +124,41 @@ def test_visualizations_cli_and_convenience_helper(capsys: pytest.CaptureFixture
     assert as_dict["predicted_label"] in {"TRUE", "FALSE"}
     assert len(as_dict["positive_contributions"]) <= 4
     assert len(as_dict["negative_contributions"]) <= 4
+
+
+def test_vocabulary_coverage_and_oov_transparency() -> None:
+    explainer = LocalExplainer.from_model_dir(PROJECT_ROOT / "models" / "binary_baseline")
+
+    political_exp = explainer.explain(
+        "Barack Obama is only the second Democrat in the last 75 years to win Ohio twice with more than 50 percent of the vote.",
+        top_n=5,
+    )
+    pol_cov = political_exp.vocabulary_coverage
+    assert pol_cov is not None
+    assert pol_cov.coverage_ratio == pytest.approx(1.0, abs=1e-4)
+    assert pol_cov.is_low_coverage is False
+    assert pol_cov.coverage_level == "high"
+    assert pol_cov.oov_count == 0
+    assert pol_cov.oov_terms == []
+
+    seawater_exp = explainer.explain(
+        "Scientists have confirmed that drinking ordinary seawater provides more hydration than drinking fresh water.",
+        top_n=8,
+    )
+    sea_cov = seawater_exp.vocabulary_coverage
+    assert sea_cov is not None
+    assert sea_cov.meaningful_tokens == 9
+    assert sea_cov.in_vocabulary_tokens == 7
+    assert sea_cov.oov_count == 2
+    assert sea_cov.oov_terms == ["seawater", "hydration"]
+    assert sea_cov.coverage_ratio == pytest.approx(7 / 9, abs=1e-3)
+    assert sea_cov.is_low_coverage is True
+    assert sea_cov.coverage_level == "limited"
+    assert "NOT evidence that a statement is false" in sea_cov.notice
+
+    oov_exp = explainer.explain("xyzzyx qwertyz plughflux", top_n=5)
+    assert oov_exp.vocabulary_coverage is not None
+    assert oov_exp.vocabulary_coverage.coverage_ratio == 0.0
+    assert oov_exp.vocabulary_coverage.is_low_coverage is True
+    assert oov_exp.vocabulary_coverage.coverage_level == "low"
+    assert oov_exp.vocabulary_coverage.oov_terms == ["xyzzyx", "qwertyz", "plughflux"]

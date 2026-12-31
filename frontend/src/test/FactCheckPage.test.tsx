@@ -324,4 +324,279 @@ describe('FactCheckPage', () => {
       screen.getByText(/No relevant primary source \(official record or original research\) was found/i),
     ).toBeInTheDocument();
   });
+
+  it('renders Phase 8.3 evidence strength, disagreements, compound components, temporal context, and insufficient-vs-contradicted notice', async () => {
+    const user = userEvent.setup();
+    const phase83Report: FactCheckReportResponse = {
+      ...SAMPLE_REPORT,
+      overall_verdict: 'MIXED_EVIDENCE',
+      claims: [
+        {
+          ...SAMPLE_REPORT.claims[0],
+          evidence_strength: 'weak',
+          evidence_strength_rationale:
+            'Weak / contested evidence: retrieved sources or sub-components actively conflict.',
+          disagreement_summary: {
+            has_conflict: true,
+            conflict_type: 'stance_conflict',
+            supporting_independent_publishers: 1,
+            contradicting_independent_publishers: 1,
+            primary_supporting_count: 1,
+            primary_contradicting_count: 0,
+            summary: 'Primary record supports Component 1 while secondary reporting conflicts on Component 2.',
+            disagreement_points: ['Component conflict identified.'],
+          },
+          temporal_assessment: {
+            is_time_sensitive: true,
+            is_historical_fixed_event: false,
+            temporal_status: 'mixed_temporal_evidence',
+            reference_year: 2026,
+            newest_evidence_year: 2026,
+            oldest_evidence_year: 2020,
+            outdated_evidence_count: 1,
+            undated_evidence_count: 0,
+            summary: 'Time-sensitive claim: retrieved 1 recent source alongside 1 older source.',
+          },
+          component_assessments: [
+            {
+              component_index: 0,
+              component_text: 'Component one is supported.',
+              verdict: 'SUPPORTED',
+              explanation: 'Component 1 supported by 1 source(s).',
+              supporting_sources: ['State Fiscal Office (fiscal.state.gov)'],
+              contradicting_sources: [],
+            },
+            {
+              component_index: 1,
+              component_text: 'Component two is contradicted.',
+              verdict: 'CONTRADICTED',
+              explanation: 'Component 2 contradicted by 1 source(s).',
+              supporting_sources: [],
+              contradicting_sources: ['Fiscal Watchdog (fiscalwatchdog.org)'],
+            },
+          ],
+          independence_summary: '2 retrieved item(s) across 2 unique domain(s) (2 non-syndicated).',
+          supporting_evidence: [
+            {
+              ...SAMPLE_REPORT.claims[0].supporting_evidence[0],
+              temporal_relevance: 'potentially_outdated',
+              shared_origin_source: 'Reuters',
+              shared_origin_reason: 'Explicit wire-service dateline attributing dispatch to Reuters',
+            },
+          ],
+        },
+        {
+          ...SAMPLE_REPORT.claims[0],
+          claim_id: '66666666-6666-6666-6666-666666666666',
+          claim_index: 1,
+          original_text: 'Unverified speculative claim.',
+          cleaned_claim: 'Unverified speculative claim.',
+          verdict: 'INSUFFICIENT_EVIDENCE',
+          explanation: 'No direct evidence retrieved.',
+          evidence_coverage: 'No relevant evidence retrieved',
+          supporting_evidence: [],
+          contradicting_evidence: [],
+          neutral_evidence: [],
+          insufficient_evidence: [],
+          evidence_strength: 'insufficient',
+          evidence_strength_rationale:
+            'Insufficient direct evidence: retrieved sources are indirect or unverified.',
+        },
+      ],
+    };
+
+    vi.mocked(apiClient.analyzeFactCheck).mockResolvedValue(phase83Report);
+
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <FactCheckPage />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    await user.type(
+      screen.getByLabelText(/Claim or Article Excerpt/i),
+      'Compound claim and unverified claim.',
+    );
+    await user.click(screen.getByRole('button', { name: /Analyze Claim/i }));
+
+    expect(await screen.findByText('Weak / Contested Evidence')).toBeInTheDocument();
+    expect(screen.getByText('Source Disagreements Detected')).toBeInTheDocument();
+    expect(screen.getByText(/Time-Sensitive Claim Context:/i)).toBeInTheDocument();
+    expect(screen.getByText('Potentially Outdated')).toBeInTheDocument();
+    expect(screen.getByText(/Shared Origin \(Reuters\):/i)).toBeInTheDocument();
+    expect(screen.getByText(/Compound Claim Component Breakdown \(2\)/i)).toBeInTheDocument();
+    expect(screen.getByText('Component one is supported.')).toBeInTheDocument();
+    expect(screen.getByText('Component two is contradicted.')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Insufficient Evidence \(Distinct from Contradicted\):/i),
+    ).toBeInTheDocument();
+  });
+
+  it('distinguishes unavailable persisted component analysis from genuinely empty single-claim breakdown', async () => {
+    const user = userEvent.setup();
+    const savedSnapshotReport: FactCheckReportResponse = {
+      ...SAMPLE_REPORT,
+      claims: [
+        {
+          ...SAMPLE_REPORT.claims[0],
+          component_assessments: [],
+          component_analysis_status: 'unavailable_persisted_snapshot',
+          component_analysis_note:
+            'Component-level results are not available in the saved snapshot. Rerunning the fact-check can generate a fresh breakdown.',
+        },
+      ],
+    };
+    vi.mocked(apiClient.analyzeFactCheck).mockResolvedValue(savedSnapshotReport);
+
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <FactCheckPage />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    await user.type(
+      screen.getByLabelText(/Claim or Article Excerpt/i),
+      'Compound saved report.',
+    );
+    await user.click(screen.getByRole('button', { name: /Analyze Claim/i }));
+
+    expect(
+      await screen.findByText(/Component Breakdown Unavailable in Saved Snapshot:/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Component-level results are not available in the saved snapshot\. Rerunning the fact-check can generate a fresh breakdown\./i),
+    ).toBeInTheDocument();
+  });
+
+  it('displays per-stance publisher counts and distinguishes repeated saved reports by ID and timestamp', async () => {
+    const mockHistory: FactCheckHistoryListResponse = {
+      items: [
+        {
+          id: 'aaaaaaaa-1111-2222-3333-444444444444',
+          user_id: SAMPLE_USER.id,
+          input_text: 'The Earth revolves around the Sun.',
+          overall_verdict: 'SUPPORTED',
+          summary: 'Supported across sources.',
+          provider_name: 'tavily',
+          provider_is_mock: false,
+          claim_count: 1,
+          created_at: '2026-12-25T16:12:25Z',
+        },
+        {
+          id: 'bbbbbbbb-1111-2222-3333-444444444444',
+          user_id: SAMPLE_USER.id,
+          input_text: 'The Earth revolves around the Sun.',
+          overall_verdict: 'MIXED_EVIDENCE',
+          summary: 'Earlier snapshot.',
+          provider_name: 'tavily',
+          provider_is_mock: false,
+          claim_count: 1,
+          created_at: '2026-12-25T15:38:38Z',
+        },
+      ],
+      total: 2,
+      page: 1,
+      page_size: 10,
+      total_pages: 1,
+    };
+
+    localStorage.setItem(apiClient.AUTH_TOKEN_STORAGE_KEY, 'test-token');
+    vi.mocked(apiClient.fetchCurrentUser).mockResolvedValue(SAMPLE_USER);
+    vi.mocked(apiClient.fetchFactCheckHistory).mockResolvedValue(mockHistory);
+
+    const earthReport: FactCheckReportResponse = {
+      ...SAMPLE_REPORT,
+      overall_verdict: 'SUPPORTED',
+      claims: [
+        {
+          ...SAMPLE_REPORT.claims[0],
+          verdict: 'SUPPORTED',
+          contradicting_evidence: [],
+          total_source_count: 3,
+          unique_publisher_count: 2,
+          supporting_unique_publisher_count: 2,
+          contradicting_unique_publisher_count: 0,
+        },
+      ],
+    };
+    vi.mocked(apiClient.analyzeFactCheck).mockResolvedValue(earthReport);
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <FactCheckPage />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('#aaaaaaaa')).toBeInTheDocument();
+    expect(screen.getByText('#bbbbbbbb')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Claim or Article Excerpt/i), 'The Earth revolves around the Sun.');
+    await user.click(screen.getByRole('button', { name: /Analyze Claim/i }));
+
+    expect(await screen.findByText(/Supporting: 1 \(2 pubs\)/i)).toBeInTheDocument();
+    localStorage.removeItem(apiClient.AUTH_TOKEN_STORAGE_KEY);
+  });
+
+  it('displays claim verification coverage counts and partial verification notice when claims are skipped', async () => {
+    const partialReport: FactCheckReportResponse = {
+      ...SAMPLE_REPORT,
+      overall_verdict: 'SUPPORTED',
+      completeness_status: 'partial_support_incomplete',
+      coverage: {
+        submitted_count: 10,
+        extracted_count: 8,
+        evaluated_count: 8,
+        skipped_count: 2,
+        failed_count: 0,
+        pending_count: 0,
+        coverage_percentage: 80,
+        completeness_status: 'partial_support_incomplete',
+        provider_requests_used: 12,
+        skipped_claims: [
+          {
+            claim_index: 9,
+            original_text: 'Statement nine exceeded extraction cap.',
+            reason: 'Skipped because unique submitted statements exceeded limit (8).',
+            status: 'skipped_limit_exceeded',
+          },
+          {
+            claim_index: 10,
+            original_text: 'Duplicate statement.',
+            reason: 'Duplicate of an earlier submitted statement.',
+            status: 'skipped_duplicate',
+          },
+        ],
+      },
+    };
+    vi.mocked(apiClient.analyzeFactCheck).mockResolvedValue(partialReport);
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <FactCheckPage />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    await user.type(screen.getByLabelText(/Claim or Article Excerpt/i), 'Multi-claim submission.');
+    await user.click(screen.getByRole('button', { name: /Analyze Claim/i }));
+
+    const covSection = await screen.findByLabelText('Claim extraction coverage');
+    expect(covSection).toHaveTextContent(/Claim Evaluation Coverage: 8 of 10 submitted claim\(s\) evaluated \(80%\)/i);
+    expect(covSection).toHaveTextContent(/Claims Submitted: 10/i);
+    expect(covSection).toHaveTextContent(/Claims Extracted: 8/i);
+    expect(covSection).toHaveTextContent(/Claims Evaluated: 8/i);
+    expect(covSection).toHaveTextContent(/Claims Skipped: 2/i);
+    expect(covSection).toHaveTextContent(/Partial Evidence Warning \(partial_support_incomplete\)/i);
+    expect(covSection).toHaveTextContent(/Statement nine exceeded extraction cap\./i);
+    expect(covSection).toHaveTextContent(/Provider requests: 12/i);
+  });
 });

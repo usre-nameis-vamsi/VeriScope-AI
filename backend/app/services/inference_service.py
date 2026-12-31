@@ -59,6 +59,10 @@ class InferenceService:
         core_result: PredictionResponse,
         db_manager: DatabaseManager | None,
         user_id: uuid.UUID | None = None,
+        *,
+        analysis_type: str | None = "ml_single",
+        batch_id: uuid.UUID | None = None,
+        batch_index: int | None = None,
     ) -> ApiPredictionResponse:
         base_data = core_result.model_dump()
         if core_result.status == "invalid_input":
@@ -66,6 +70,9 @@ class InferenceService:
                 **base_data,
                 analysis_id=None,
                 user_id=None,
+                analysis_type=analysis_type,
+                batch_id=str(batch_id) if batch_id is not None else None,
+                batch_index=batch_index,
                 persisted=False,
                 persistence_error=None,
             )
@@ -75,6 +82,9 @@ class InferenceService:
                 **base_data,
                 analysis_id=None,
                 user_id=None,
+                analysis_type=analysis_type,
+                batch_id=str(batch_id) if batch_id is not None else None,
+                batch_index=batch_index,
                 persisted=False,
                 persistence_error="Database is not configured; prediction was not saved.",
             )
@@ -86,12 +96,18 @@ class InferenceService:
                 statement,
                 core_result,
                 user_id=user_id,
+                analysis_type=analysis_type,
+                batch_id=batch_id,
+                batch_index=batch_index,
             )
             session.commit()
             return ApiPredictionResponse(
                 **base_data,
                 analysis_id=str(record.id),
                 user_id=str(record.user_id) if record.user_id is not None else None,
+                analysis_type=record.analysis_type,
+                batch_id=str(record.batch_id) if record.batch_id is not None else None,
+                batch_index=record.batch_index,
                 persisted=True,
                 persistence_error=None,
             )
@@ -102,6 +118,9 @@ class InferenceService:
                 **base_data,
                 analysis_id=None,
                 user_id=None,
+                analysis_type=analysis_type,
+                batch_id=str(batch_id) if batch_id is not None else None,
+                batch_index=batch_index,
                 persisted=False,
                 persistence_error="Database transaction failed; prediction was not saved.",
             )
@@ -124,11 +143,27 @@ class InferenceService:
             abstention_threshold=abstention_threshold,
             top_n_features=top_n_features,
         )
+        if user_id is None and not self.settings.persist_anonymous_predictions:
+            return ApiPredictionResponse(
+                **core_result.model_dump(),
+                analysis_id=None,
+                user_id=None,
+                analysis_type="ml_single",
+                batch_id=None,
+                batch_index=None,
+                persisted=False,
+                persistence_error=(
+                    None
+                    if core_result.status == "invalid_input"
+                    else "Anonymous ML predictions are not persisted; sign in to save analysis history."
+                ),
+            )
         return self._persist_single_result(
             statement,
             core_result,
             db_manager,
             user_id=user_id,
+            analysis_type="ml_single",
         )
 
     def predict_batch(
@@ -146,6 +181,7 @@ class InferenceService:
                 f"Batch size ({len(statements)}) exceeds limit ({self.settings.max_batch_size})."
             )
 
+        batch_uuid = uuid.uuid4()
         items: list[BatchPredictItem] = []
         classified_count = 0
         abstained_count = 0
@@ -166,17 +202,37 @@ class InferenceService:
             else:
                 invalid_count += 1
 
-            api_res = self._persist_single_result(
-                statement=raw_stmt if isinstance(raw_stmt, str) else "",
-                core_result=core_res,
-                db_manager=db_manager,
-                user_id=user_id,
-            )
+            if user_id is None and not self.settings.persist_anonymous_predictions:
+                api_res = ApiPredictionResponse(
+                    **core_res.model_dump(),
+                    analysis_id=None,
+                    user_id=None,
+                    analysis_type="ml_batch",
+                    batch_id=str(batch_uuid),
+                    batch_index=idx,
+                    persisted=False,
+                    persistence_error=(
+                        None
+                        if core_res.status == "invalid_input"
+                        else "Anonymous batch predictions are not persisted; sign in to save history."
+                    ),
+                )
+            else:
+                api_res = self._persist_single_result(
+                    statement=raw_stmt if isinstance(raw_stmt, str) else "",
+                    core_result=core_res,
+                    db_manager=db_manager,
+                    user_id=user_id,
+                    analysis_type="ml_batch",
+                    batch_id=batch_uuid,
+                    batch_index=idx,
+                )
             if api_res.persisted:
                 persisted_count += 1
             items.append(BatchPredictItem(index=idx, result=api_res))
 
         return BatchPredictResponse(
+            batch_id=str(batch_uuid),
             total_requested=len(statements),
             classified_count=classified_count,
             abstained_count=abstained_count,

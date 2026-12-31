@@ -22,6 +22,12 @@ export const Layout: React.FC<LayoutProps> = ({
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip bg-[#060B18] text-slate-100">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-sky-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       <Navbar
         health={health}
         healthError={healthError}
@@ -39,7 +45,9 @@ export const Layout: React.FC<LayoutProps> = ({
             onCloseMobile={() => setMobileOpen(false)}
           />
         ) : null}
-        <main className="min-w-0 flex-1 overflow-x-hidden">{children}</main>
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 overflow-x-hidden focus:outline-none">
+          {children}
+        </main>
       </div>
       <Footer />
     </div>

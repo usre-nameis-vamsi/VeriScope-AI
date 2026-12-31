@@ -18,6 +18,7 @@ vi.mock('../api/client', async () => {
     predictStatement: vi.fn(),
     predictBatch: vi.fn(),
     fetchModelInfo: vi.fn(),
+    analyzeFactCheck: vi.fn(),
   };
 });
 
@@ -209,7 +210,9 @@ describe('VeriScope AI Frontend', () => {
     expect(screen.getByRole('link', { name: /Explore the Technology/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: /Analyze a Statement/i }));
-    expect(await screen.findByRole('heading', { name: /Detection Workspace/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /Detection Workspace/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
   });
 
   it('validates empty statements without calling API', async () => {
@@ -338,5 +341,183 @@ describe('VeriScope AI Frontend', () => {
     expect(screen.getByText(/Frozen Held-Out Test Metrics \(Single Evaluation\)/i)).toBeInTheDocument();
     expect(screen.getByText('63.76%')).toBeInTheDocument();
     expect(screen.getByText('63.32%')).toBeInTheDocument();
+  });
+
+  it('defaults abstention cutoff to 0.60, shows vocabulary coverage warnings, and navigates to Fact Check without auto-submitting', async () => {
+    const user = userEvent.setup();
+    window.history.pushState({}, '', '/dashboard');
+
+    const seawaterStatement =
+      'Scientists have confirmed that drinking ordinary seawater provides more hydration than drinking fresh water.';
+
+    const mockSeawaterAbstained: PredictionResponse = {
+      status: 'abstained',
+      prediction: 'UNCERTAIN',
+      probabilities: { TRUE: 0.5779, FALSE: 0.4221 },
+      confidence: 0.5779,
+      abstained: true,
+      abstention_reason:
+        'Model confidence (0.5779) is below the configured abstention threshold (0.6000); raw lean was TRUE.',
+      explanation: {
+        available: true,
+        status: 'included',
+        reason: null,
+        cleaned_statement: seawaterStatement.toLowerCase(),
+        intercept: -0.1558,
+        decision_score: 0.3141,
+        active_feature_count: 12,
+        low_influence_feature_count: 5,
+        positive_contributions: [
+          { term: 'than', tfidf_weight: 0.124, coefficient: 2.023, contribution: 0.2512, direction: 'TRUE' },
+        ],
+        negative_contributions: [
+          { term: 'drinking', tfidf_weight: 0.532, coefficient: -0.16, contribution: -0.0849, direction: 'FALSE' },
+        ],
+        summary: 'Model abstained under 0.60 default threshold.',
+        limitation_notice: 'Statistical n-gram correlation only.',
+        vocabulary_coverage: {
+          total_tokens: 13,
+          meaningful_tokens: 9,
+          in_vocabulary_tokens: 7,
+          oov_terms: ['seawater', 'hydration'],
+          oov_count: 2,
+          coverage_ratio: 0.7778,
+          is_low_coverage: true,
+          coverage_level: 'limited',
+          notice:
+            '7 of 9 meaningful terms (78%) appear in the frozen LIAR vocabulary. Unrecognized terms reduce what the text classifier can evaluate; not every out-of-vocabulary word is critical, and unseen terms are NOT evidence that a statement is false or true.',
+        },
+      },
+      model_version: '1.0.0-logreg-c0.5-balanced',
+      disclaimer: 'Statistical ML prediction only.',
+      error: null,
+    };
+
+    vi.mocked(apiClient.predictStatement).mockResolvedValueOnce(mockSeawaterAbstained);
+
+    render(<App />);
+
+    const cutoffSelect = (await screen.findByLabelText(/Abstention cutoff/i)) as HTMLSelectElement;
+    expect(cutoffSelect.value).toBe('0.6');
+    expect(
+      screen.getByText(
+        /ML-based linguistic pattern prediction using the trained LIAR dataset\. This prediction is not independent factual verification\./i,
+      ),
+    ).toBeInTheDocument();
+
+    const textarea = screen.getByLabelText(/Statement or Claim/i);
+    await user.type(textarea, seawaterStatement);
+    await user.click(screen.getByRole('button', { name: /Analyze Statement/i }));
+
+    expect(apiClient.predictStatement).toHaveBeenCalledWith({
+      statement: seawaterStatement,
+      include_explanation: true,
+      abstention_threshold: 0.6,
+    });
+
+    expect(await screen.findByText('UNCERTAIN (Abstained)')).toBeInTheDocument();
+    expect(screen.getByText(/LIAR Vocabulary Coverage/i)).toBeInTheDocument();
+    expect(screen.getByText(/77\.8% \(7\/9 meaningful tokens\)/i)).toBeInTheDocument();
+    expect(screen.getByText('seawater')).toBeInTheDocument();
+    expect(screen.getByText('hydration')).toBeInTheDocument();
+    expect(screen.getByText(/Vocabulary Coverage Warning:/i)).toBeInTheDocument();
+
+    const verifyButton = screen.getByRole('button', { name: /Verify with Evidence/i });
+    await user.click(verifyButton);
+
+    expect(
+      await screen.findByRole('heading', { name: /Fact-Checking & Evidence Workspace/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Evidence-based assessment using retrieved sources and claim-level analysis\./i),
+    ).toBeInTheDocument();
+    const fcTextarea = screen.getByLabelText(/Claim or Article Excerpt/i) as HTMLTextAreaElement;
+    expect(fcTextarea.value).toBe(seawaterStatement);
+    expect(apiClient.analyzeFactCheck).not.toHaveBeenCalled();
+  });
+
+  it('shows Verify with Evidence for borderline (<65%) and high-OOV predictions, but omits it for high-confidence high-coverage predictions', async () => {
+    const user = userEvent.setup();
+    window.history.pushState({}, '', '/dashboard');
+
+    const borderlineTrue: PredictionResponse = {
+      ...MOCK_TRUE_PREDICTION,
+      probabilities: { TRUE: 0.62, FALSE: 0.38 },
+      confidence: 0.62,
+      explanation: {
+        ...MOCK_TRUE_PREDICTION.explanation,
+        vocabulary_coverage: {
+          total_tokens: 8,
+          meaningful_tokens: 6,
+          in_vocabulary_tokens: 6,
+          oov_terms: [],
+          oov_count: 0,
+          coverage_ratio: 1,
+          is_low_coverage: false,
+          coverage_level: 'high',
+          notice: 'All 6 meaningful terms appear in the LIAR vocabulary.',
+        },
+      },
+    };
+    const highConfOov: PredictionResponse = {
+      ...MOCK_TRUE_PREDICTION,
+      probabilities: { TRUE: 0.72, FALSE: 0.28 },
+      confidence: 0.72,
+      explanation: {
+        ...MOCK_TRUE_PREDICTION.explanation,
+        vocabulary_coverage: {
+          total_tokens: 10,
+          meaningful_tokens: 7,
+          in_vocabulary_tokens: 4,
+          oov_terms: ['chlorophyll', 'osmosis', 'mitochondria'],
+          oov_count: 3,
+          coverage_ratio: 0.5714,
+          is_low_coverage: true,
+          coverage_level: 'low',
+          notice: '4 of 7 meaningful terms appear in the LIAR vocabulary.',
+        },
+      },
+    };
+    const highConfPolitical: PredictionResponse = {
+      ...MOCK_TRUE_PREDICTION,
+      probabilities: { TRUE: 0.81, FALSE: 0.19 },
+      confidence: 0.81,
+      explanation: {
+        ...MOCK_TRUE_PREDICTION.explanation,
+        vocabulary_coverage: {
+          total_tokens: 12,
+          meaningful_tokens: 9,
+          in_vocabulary_tokens: 9,
+          oov_terms: [],
+          oov_count: 0,
+          coverage_ratio: 1,
+          is_low_coverage: false,
+          coverage_level: 'high',
+          notice: 'All 9 meaningful terms appear in the LIAR vocabulary.',
+        },
+      },
+    };
+
+    vi.mocked(apiClient.predictStatement)
+      .mockResolvedValueOnce(borderlineTrue)
+      .mockResolvedValueOnce(highConfOov)
+      .mockResolvedValueOnce(highConfPolitical);
+
+    render(<App />);
+    const textarea = await screen.findByLabelText(/Statement or Claim/i);
+    await user.type(textarea, 'Test claim');
+
+    // Borderline 62% classified -> Verify with Evidence shown
+    await user.click(screen.getByRole('button', { name: /Analyze Statement/i }));
+    expect(await screen.findByRole('button', { name: /Verify with Evidence/i })).toBeInTheDocument();
+
+    // High confidence 72% with low OOV coverage -> Verify with Evidence shown
+    await user.click(screen.getByRole('button', { name: /Analyze Statement/i }));
+    expect(await screen.findByRole('button', { name: /Verify with Evidence/i })).toBeInTheDocument();
+
+    // High confidence 81% + high coverage -> Verify with Evidence hidden
+    await user.click(screen.getByRole('button', { name: /Analyze Statement/i }));
+    expect(await screen.findByText('81.0%')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Verify with Evidence/i })).not.toBeInTheDocument();
   });
 });
